@@ -1,0 +1,752 @@
+<?php
+/**
+ * Contact form: [lse_contact_form]
+ *
+ * - Configurable fields (show/hide, required, label, placeholder, width, order, topic options).
+ * - Designs: d1 "Rounded" (originally VerifiableLetter), d2 "XllenTech Corporate" (from the xllentech-corporate theme;
+ *   follows the theme's colour presets, incl. light/dark mode). Colours via CSS variables (--lse-cf-*), so themes can match.
+ * - Per-instance design: [lse_contact_form design="d2"] or design="xllentech-corporate" (default: the saved setting).
+ * - Spam protection, no CAPTCHA needed: 1 honeypot, 2 signed timestamp (page-cache safe), 3 per-IP rate limit
+ *   (real visitor IP behind Cloudflare), 4 input checks + length limits, 5 optional Cloudflare Turnstile.
+ * - Every valid message is saved to the Enquiries inbox before it is emailed (see enquiries.php).
+ * - Counters (bots / rate-limited / Turnstile / emailed) in one non-autoloaded option, written only on submit.
+ * Admin: Site Essentials → Contact Form / Spam Protection.
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/* ---------- Fields ---------- */
+
+/** Built-in fields: key => [ type, defaults ]. Email is always shown and required. */
+function lse_cf_field_types() {
+	return [
+		'name'    => 'text',
+		'company' => 'text',
+		'email'   => 'email',
+		'phone'   => 'tel',
+		'subject' => 'text',
+		'topic'   => 'select',
+		'message' => 'textarea',
+		'consent' => 'checkbox',
+	];
+}
+
+function lse_cf_default_fields() {
+	return [
+		'name'    => [ 'on' => 1, 'req' => 1, 'label' => 'Name', 'ph' => 'Your name', 'width' => 'half', 'order' => 10 ],
+		'company' => [ 'on' => 1, 'req' => 1, 'label' => 'Company', 'ph' => 'Your company name', 'width' => 'half', 'order' => 20 ],
+		'email'   => [ 'on' => 1, 'req' => 1, 'label' => 'Email', 'ph' => 'Your work email', 'width' => 'half', 'order' => 30 ],
+		'phone'   => [ 'on' => 1, 'req' => 0, 'label' => 'Phone', 'ph' => 'Your phone number', 'width' => 'half', 'order' => 40 ],
+		'subject' => [ 'on' => 1, 'req' => 0, 'label' => 'Subject', 'ph' => 'How can we help?', 'width' => 'full', 'order' => 50 ],
+		'topic'   => [ 'on' => 0, 'req' => 0, 'label' => 'What can we help with?', 'ph' => 'Choose a topic', 'width' => 'full', 'order' => 55, 'options' => "Sales\nSupport\nPartnerships\nOther" ],
+		'message' => [ 'on' => 1, 'req' => 0, 'label' => 'Inquiry details', 'ph' => 'Tell us a little about your inquiry', 'width' => 'full', 'order' => 60 ],
+		'consent' => [ 'on' => 1, 'req' => 0, 'label' => 'I’m okay with getting emails to improve my experience.', 'ph' => '', 'width' => 'full', 'order' => 70 ],
+	];
+}
+
+/** Max characters per field. */
+function lse_cf_limits() {
+	return [ 'name' => 100, 'company' => 150, 'email' => 254, 'phone' => 40, 'subject' => 200, 'topic' => 100, 'message' => 5000, 'consent' => 3 ];
+}
+
+function lse_cf_defaults() {
+	return [
+		'design'            => 'd1',
+		'fields'            => lse_cf_default_fields(),
+		'button'            => 'Send Message',
+		'note'              => '',
+		'recipients'        => get_option( 'admin_email' ),
+		'bcc'               => '',
+		'from_name'         => get_bloginfo( 'name' ),
+		'from_email'        => '',
+		'subject_prefix'    => '[Website inquiry]',
+		'success_message'   => 'Thank you! Your message has been sent. We’ll be in touch soon.',
+		'autoreply'         => 0,
+		'autoreply_subject' => 'We received your message',
+		'autoreply_body'    => "Hi {name},\n\nThank you for contacting us. We have received your message and will get back to you shortly.\n\nBest regards,\n" . get_bloginfo( 'name' ),
+		'turnstile'         => 0,
+		'ts_site'           => '',
+		'ts_secret'         => '',   // encrypted
+		'rate'              => 5,    // messages per IP per 10 minutes
+		'keep_days'         => 0,    // inbox retention (0 = keep)
+	];
+}
+
+function lse_cf_settings() {
+	$s = wp_parse_args( (array) get_option( 'lse_contact', [] ), lse_cf_defaults() );
+	// Merge field config with defaults so new built-in fields appear.
+	$fields = [];
+	foreach ( lse_cf_default_fields() as $k => $def ) {
+		$fields[ $k ] = wp_parse_args( (array) ( $s['fields'][ $k ] ?? [] ), $def );
+	}
+	$fields['email']['on']  = 1;
+	$fields['email']['req'] = 1;
+	uasort( $fields, function ( $a, $b ) {
+		return (int) $a['order'] <=> (int) $b['order'];
+	} );
+	$s['fields'] = $fields;
+	return $s;
+}
+
+/** Enabled fields in display order. */
+function lse_cf_active_fields( $s = null ) {
+	$s = $s ?: lse_cf_settings();
+	return array_filter( $s['fields'], function ( $f ) {
+		return ! empty( $f['on'] );
+	} );
+}
+
+/** Designs: key => [ label, description ]. */
+function lse_cf_designs() {
+	return [
+		'd1' => [ 'Design 1 — Rounded', 'Soft tinted fields, rounded corners, labels with “(required)/(optional)”, pill button. (VerifiableLetter)', 'rounded' ],
+		'd2' => [ 'Design 2 — XllenTech Corporate', 'Monospace uppercase labels with * for required, crisp bordered fields, accent focus ring and the theme’s own button. Uses the theme’s colour presets, so it follows light/dark mode. (xllentech-corporate)', 'xllentech-corporate' ],
+	];
+}
+
+/** Resolve a design key or alias (e.g. "xllentech-corporate") to a design key, falling back to $fallback. */
+function lse_cf_resolve_design( $want, $fallback = 'd1' ) {
+	$want = sanitize_key( (string) $want );
+	foreach ( lse_cf_designs() as $k => $d ) {
+		if ( $want === $k || ( isset( $d[2] ) && $want === $d[2] ) ) {
+			return $k;
+		}
+	}
+	return isset( lse_cf_designs()[ $fallback ] ) ? $fallback : 'd1';
+}
+
+/* ---------- Helpers ---------- */
+
+function lse_cf_email_list( $raw ) {
+	$out = [];
+	foreach ( preg_split( '/[\s,;]+/', (string) $raw ) as $e ) {
+		$e = sanitize_email( $e );
+		if ( is_email( $e ) ) {
+			$out[] = $e;
+		}
+	}
+	return array_values( array_unique( $out ) );
+}
+
+/** Mail headers for messages from the form. Sender falls back to the Email / SMTP tab. */
+function lse_cf_headers( $s, $reply_to = '' ) {
+	$h = [ 'Content-Type: text/plain; charset=UTF-8' ];
+	if ( is_email( $s['from_email'] ) ) {
+		$h[] = 'From: ' . str_replace( [ '"', "\r", "\n" ], '', $s['from_name'] ) . ' <' . $s['from_email'] . '>';
+	}
+	if ( $reply_to ) {
+		$h[] = 'Reply-To: ' . $reply_to;
+	}
+	return $h;
+}
+
+function lse_ip_in_cidr( $ip, $cidr ) {
+	list( $net, $bits ) = explode( '/', $cidr );
+	$ip  = @inet_pton( $ip );
+	$net = @inet_pton( $net );
+	if ( false === $ip || false === $net || strlen( $ip ) !== strlen( $net ) ) {
+		return false;
+	}
+	$bits  = (int) $bits;
+	$bytes = intdiv( $bits, 8 );
+	if ( substr( $ip, 0, $bytes ) !== substr( $net, 0, $bytes ) ) {
+		return false;
+	}
+	$rem = $bits % 8;
+	if ( ! $rem ) {
+		return true;
+	}
+	$mask = chr( ( 0xFF << ( 8 - $rem ) ) & 0xFF );
+	return ( $ip[ $bytes ] & $mask ) === ( $net[ $bytes ] & $mask );
+}
+
+/** Visitor IP: CF-Connecting-IP only when the request really comes from Cloudflare (can't be forged). */
+function lse_client_ip() {
+	$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+	$cf     = isset( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ? trim( (string) wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) : '';
+	if ( $cf && filter_var( $cf, FILTER_VALIDATE_IP ) && $remote ) {
+		foreach ( [ '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+			'190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+			'104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22', '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
+			'2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32' ] as $r ) {
+			if ( lse_ip_in_cidr( $remote, $r ) ) {
+				return $cf;
+			}
+		}
+	}
+	return filter_var( $remote, FILTER_VALIDATE_IP ) ? $remote : 'unknown';
+}
+
+function lse_cf_turnstile_active( $s = null ) {
+	$s = $s ?: lse_cf_settings();
+	return ! empty( $s['turnstile'] ) && '' !== $s['ts_site'] && '' !== $s['ts_secret'];
+}
+
+/** true, or an error code string. Fails closed. */
+function lse_cf_turnstile_verify( $token, $ip ) {
+	if ( '' === $token ) {
+		return 'missing-input-response';
+	}
+	$r = wp_remote_post( 'https://challenges.cloudflare.com/turnstile/v0/siteverify', [
+		'timeout' => 8,
+		'body'    => [ 'secret' => lse_decrypt( lse_cf_settings()['ts_secret'] ), 'response' => $token, 'remoteip' => $ip ],
+	] );
+	if ( is_wp_error( $r ) ) {
+		return 'network-error';
+	}
+	$data = json_decode( wp_remote_retrieve_body( $r ), true );
+	if ( ! empty( $data['success'] ) ) {
+		return true;
+	}
+	return ! empty( $data['error-codes'] ) ? implode( ',', (array) $data['error-codes'] ) : 'unknown';
+}
+
+/** Signed timestamp "<time>.<hmac>" — can't be forged without the site's keys; works with page caching. */
+function lse_cf_token( $t = null ) {
+	$t = $t ?? time();
+	return $t . '.' . substr( hash_hmac( 'sha256', 'lse_contact|' . $t, wp_salt( 'nonce' ) ), 0, 24 );
+}
+
+/** ok | bad (missing/forged) | fast (< 3 s) | old (> 3 days) */
+function lse_cf_token_check( $token ) {
+	if ( ! preg_match( '/^(\d{9,11})\.([a-f0-9]{24})$/', (string) $token, $m ) ) {
+		return 'bad';
+	}
+	if ( ! hash_equals( substr( lse_cf_token( (int) $m[1] ), -24 ), $m[2] ) ) {
+		return 'bad';
+	}
+	$age = time() - (int) $m[1];
+	if ( $age < 3 ) {
+		return 'fast';
+	}
+	return $age > 3 * DAY_IN_SECONDS ? 'old' : 'ok';
+}
+
+/** Count an event: bot | rate | captcha | sent. */
+function lse_cf_count( $what ) {
+	$s          = (array) get_option( 'lse_contact_stats', [] );
+	$s[ $what ] = (int) ( $s[ $what ] ?? 0 ) + 1;
+	if ( 'sent' !== $what ) {
+		$s['last'] = time();
+	}
+	if ( empty( $s['since'] ) ) {
+		$s['since'] = time();
+	}
+	update_option( 'lse_contact_stats', $s, false );
+}
+
+/* ---------- Design CSS (printed once, only on pages with the form) ---------- */
+function lse_cf_css( $design ) {
+	$base = '.lse-cf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem 1.2rem;margin:0;scroll-margin-top:var(--lse-cf-scroll-offset,7.5rem)}'
+		. '.lse-cf>*{margin:0}.lse-cf .lse-f{display:flex;flex-direction:column;gap:.4rem;min-width:0}.lse-cf .is-full{grid-column:1/-1}'
+		. '.lse-cf .lse-hp{position:absolute!important;left:-9999px;width:1px;height:1px;overflow:hidden}'
+		. '.lse-cf :is(input[type=text],input[type=email],input[type=tel],select,textarea){width:100%;box-sizing:border-box;font:inherit;margin:0}'
+		. '.lse-cf textarea{min-height:160px;resize:vertical}.lse-cf .lse-f-check{flex-direction:row;align-items:flex-start;gap:.6rem}.lse-cf .lse-f-check input{margin-top:.25rem;flex-shrink:0}'
+		. '.lse-cf .lse-notice{grid-column:1/-1;margin:0;padding:.9rem 1.1rem}.lse-cf .lse-notice.is-success{background:#e8f6ee;color:#135c33}.lse-cf .lse-notice.is-error{background:#fdecee;color:#8a1424}'
+		. '.lse-cf .lse-ts{grid-column:1/-1;min-height:65px}.lse-cf .lse-ts .cf-turnstile{width:100%}'
+		. '.lse-cf .lse-actions{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.lse-cf .lse-note{margin:0;font-size:.88em;opacity:.8}'
+		. '@media(max-width:640px){.lse-cf{grid-template-columns:1fr}.lse-cf .lse-actions button{width:100%;justify-content:center}}';
+	$d1 = '.lse-cf.is-d1{--_bg:var(--lse-cf-field-bg,#fff6f7);--_bd:var(--lse-cf-border,rgba(82,27,33,.12));--_hv:var(--lse-cf-hover,rgba(143,29,49,.3));--_ac:var(--lse-cf-accent,#8f1d31);--_fb:var(--lse-cf-focus-bg,#fff);--_lb:var(--lse-cf-label,#2c1218);--_tx:var(--lse-cf-text,inherit);--_btn:var(--lse-cf-button,linear-gradient(135deg,#8f1d31 0%,#521b21 100%));--_sh:var(--lse-cf-shadow,rgba(143,29,49,.85))}'
+		. '.lse-cf.is-d1 label{font-family:var(--lse-cf-label-font,inherit);font-weight:500;font-size:.9rem;color:var(--_lb)}'
+		. '.lse-cf.is-d1 :is(input[type=text],input[type=email],input[type=tel],select,textarea){background:var(--_bg);color:var(--_tx);border:1.5px solid var(--_bd);border-radius:14px;padding:.9rem 1.05rem;transition:border-color .2s,box-shadow .2s,background-color .2s}'
+		. '.lse-cf.is-d1 :is(input,select,textarea):hover{border-color:var(--_hv)}'
+		. '.lse-cf.is-d1 :is(input,select,textarea):focus{outline:none;background:var(--_fb);border-color:var(--_ac);box-shadow:0 0 0 4px color-mix(in srgb,var(--_ac) 14%,transparent)}'
+		. '.lse-cf.is-d1 input[type=checkbox]{accent-color:var(--_ac);width:18px;height:18px}.lse-cf.is-d1 .lse-f-check label{font-family:inherit;font-weight:400;color:var(--_tx)}'
+		. '.lse-cf.is-d1 .lse-notice{border-radius:14px}'
+		. '.lse-cf.is-d1 button{display:inline-flex;align-items:center;gap:.6rem;border:0;border-radius:999px;padding:1rem 1.9rem;font-family:var(--lse-cf-label-font,inherit);font-weight:600;font-size:1rem;background:var(--_btn);color:#fff;cursor:pointer;box-shadow:0 12px 26px -12px var(--_sh);transition:transform .2s,box-shadow .2s}'
+		. '.lse-cf.is-d1 button:after{content:"";width:1.05em;height:1.05em;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23000\' stroke-width=\'2.2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12l16-8-6 16-3-7z\'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23000\' stroke-width=\'2.2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12l16-8-6 16-3-7z\'/%3E%3C/svg%3E") center/contain no-repeat}'
+		. '.lse-cf.is-d1 button:hover{transform:translateY(-2px);box-shadow:0 16px 30px -12px var(--_sh)}';
+	// d2: XllenTech Corporate. Falls back to the block theme's presets (--wp--preset--*), then to fixed colours.
+	$d2 = '.lse-cf.is-d2{gap:1rem 1.25rem;--_bg:var(--lse-cf-field-bg,var(--wp--preset--color--base,#fff));--_bd:var(--lse-cf-border,var(--wp--preset--color--line,#dfe4eb));--_ac:var(--lse-cf-accent,var(--wp--preset--color--accent,#3f6d00));--_lb:var(--lse-cf-label,var(--wp--preset--color--muted,#5b6678));--_tx:var(--lse-cf-text,var(--wp--preset--color--contrast,inherit));--_fb:var(--lse-cf-focus-bg,var(--_bg));--_lf:var(--lse-cf-label-font,var(--wp--preset--font-family--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace))}'
+		. '.lse-cf.is-d2 label{font-family:var(--_lf);font-size:.8125rem;font-weight:400;letter-spacing:.06em;text-transform:uppercase;color:var(--_lb)}'
+		. '.lse-cf.is-d2 .is-req>label:after{content:" *";color:var(--_ac)}'
+		. '.lse-cf.is-d2 :is(input[type=text],input[type=email],input[type=tel],select,textarea){background:var(--_bg);color:var(--_tx);border:1px solid var(--_bd);border-radius:8px;padding:.8rem .95rem;font-size:1.0625rem;line-height:1.5;transition:border-color .2s,box-shadow .2s}'
+		. '.lse-cf.is-d2 textarea{min-height:8rem}'
+		. '.lse-cf.is-d2 .lse-f select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--_lb) 50%),linear-gradient(135deg,var(--_lb) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:2.5rem}'
+		. '.lse-cf.is-d2 :is(input,select,textarea):focus{outline:none;background-color:var(--_fb);border-color:var(--_ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--_ac) 18%,transparent)}'
+		. '.lse-cf.is-d2 input[type=checkbox]{accent-color:var(--_ac);width:18px;height:18px}.lse-cf.is-d2 .lse-f-check label{font-family:inherit;font-size:.9375rem;letter-spacing:0;text-transform:none;color:var(--_tx)}'
+		. '.lse-cf.is-d2 .lse-actions{flex-direction:row-reverse;margin-top:.5rem}.lse-cf.is-d2 .lse-actions .wp-block-button{margin:0}'
+		. '.lse-cf.is-d2 .lse-note{font-size:.8125rem;color:var(--_lb);opacity:1}'
+		. '.lse-cf.is-d2 .lse-notice{border:1px solid;border-radius:10px;font-size:.9375rem;padding:1rem 1.25rem}'
+		. '.lse-cf.is-d2 .lse-notice.is-success{background:color-mix(in srgb,var(--_ac) 10%,transparent);border-color:color-mix(in srgb,var(--_ac) 45%,transparent);color:var(--_tx)}'
+		. '.lse-cf.is-d2 .lse-notice.is-error{background:rgba(200,50,60,.08);border-color:rgba(200,50,60,.5);color:var(--_tx)}'
+		. '.lse-cf.is-d2 button{border:0;cursor:pointer}'
+		. '.lse-cf.is-d2 button:not(.wp-element-button){background:var(--lse-cf-button,var(--_ac));color:#fff;border-radius:6px;padding:.9rem 1.5rem;font-family:var(--_lf);font-weight:600;font-size:.9375rem}'
+		. '@media(max-width:640px){.lse-cf.is-d2 .lse-actions .wp-block-button{width:100%}}';
+	$designs = [ 'd1' => $d1, 'd2' => $d2 ];
+	return $base . ( $designs[ $design ] ?? $d1 );
+}
+
+/** Label text per design (d1: "Name (required)" / "Phone (optional)"). */
+function lse_cf_label( $key, $f, $design ) {
+	$label = $f['label'];
+	if ( 'd1' === $design && in_array( lse_cf_field_types()[ $key ], [ 'text', 'email', 'tel', 'select' ], true ) ) {
+		$label .= ! empty( $f['req'] ) ? ' (required)' : ' (optional)';
+	}
+	return $label;
+}
+
+/* ---------- Shortcode ---------- */
+add_shortcode( 'lse_contact_form', 'lse_contact_form_shortcode' );
+
+function lse_contact_form_shortcode( $atts = [] ) {
+	static $css_done = [];
+	$s      = lse_cf_settings();
+	$atts   = shortcode_atts( [ 'design' => '' ], (array) $atts, 'lse_contact_form' );
+	$design = lse_cf_resolve_design( '' !== $atts['design'] ? $atts['design'] : $s['design'] );
+	$status = isset( $_GET['lse_contact'] ) ? sanitize_key( wp_unslash( $_GET['lse_contact'] ) ) : '';
+	$types  = lse_cf_field_types();
+	if ( lse_cf_turnstile_active( $s ) ) {
+		wp_enqueue_script( 'cf-turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', [], null, [ 'in_footer' => true, 'strategy' => 'defer' ] );
+	}
+	$msgs = [
+		'sent'    => [ 'success', $s['success_message'] ],
+		'invalid' => [ 'error', 'Please fill in the required fields and a valid email address.' ],
+		'error'   => [ 'error', 'Sorry, your message could not be sent. Please email us directly.' ],
+		'captcha' => [ 'error', 'Please complete the security check and try again.' ],
+		'slow'    => [ 'error', 'Too many messages. Please try again in a few minutes.' ],
+		'expired' => [ 'error', 'This page was open for a long time. Please send your message again.' ],
+	];
+	ob_start();
+	if ( empty( $css_done[ $design ] ) ) {
+		$css_done[ $design ] = true;
+		printf( '<style id="lse-cf-css-%s">%s</style>', esc_attr( $design ), lse_cf_css( $design ) ); // static CSS
+	}
+	?>
+	<form class="lse-cf is-<?php echo esc_attr( $design ); ?>" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="lse-contact">
+		<?php if ( isset( $msgs[ $status ] ) ) : ?>
+			<p class="lse-notice is-<?php echo esc_attr( $msgs[ $status ][0] ); ?>" role="<?php echo 'success' === $msgs[ $status ][0] ? 'status' : 'alert'; ?>"><?php echo esc_html( $msgs[ $status ][1] ); ?></p>
+		<?php endif; ?>
+		<input type="hidden" name="action" value="lse_contact">
+		<input type="hidden" name="lse_back" value="<?php echo esc_url( get_permalink() ?: home_url( '/' ) ); ?>">
+		<input type="hidden" name="lse_ts" value="<?php echo esc_attr( lse_cf_token() ); ?>">
+		<div class="lse-hp" aria-hidden="true"><label>Website <input type="text" name="lse_website" tabindex="-1" autocomplete="off"></label></div>
+		<?php
+		$auto = [ 'name' => 'name', 'company' => 'organization', 'email' => 'email', 'phone' => 'tel' ];
+		foreach ( lse_cf_active_fields( $s ) as $key => $f ) :
+			$type = $types[ $key ];
+			$id   = 'lse-' . $key;
+			$nm   = 'lse_' . $key;
+			$req  = ! empty( $f['req'] ) ? ' required' : '';
+			$max  = (int) ( lse_cf_limits()[ $key ] ?? 200 );
+			$cls  = 'lse-f lse-f-' . $key . ( 'full' === $f['width'] || in_array( $type, [ 'textarea', 'checkbox' ], true ) ? ' is-full' : '' ) . ( ! empty( $f['req'] ) ? ' is-req' : '' );
+			if ( 'checkbox' === $type ) :
+				?>
+				<p class="<?php echo esc_attr( $cls ); ?> lse-f-check"><input id="<?php echo esc_attr( $id ); ?>" type="checkbox" name="<?php echo esc_attr( $nm ); ?>" value="1"<?php echo $req; ?>><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $f['label'] ); ?></label></p>
+			<?php elseif ( 'select' === $type ) : ?>
+				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label>
+					<select id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>"<?php echo $req; ?>>
+						<option value=""><?php echo esc_html( $f['ph'] ?: '—' ); ?></option>
+						<?php
+						$opts = array_filter( array_map( 'trim', preg_split( '/\R/', (string) ( $f['options'] ?? '' ) ) ) );
+						// Pre-select from ?topic= (exact text or slug); themes can map their own links via the filter.
+						$pre = (string) apply_filters( 'lse_cf_selected_topic', isset( $_GET['topic'] ) ? sanitize_text_field( wp_unslash( $_GET['topic'] ) ) : '', $opts ); // phpcs:ignore WordPress.Security.NonceVerification
+						foreach ( $opts as $o ) :
+							$sel = '' !== $pre && ( $o === $pre || sanitize_title( $o ) === sanitize_title( $pre ) );
+							?>
+							<option<?php echo $sel ? ' selected' : ''; ?>><?php echo esc_html( $o ); ?></option>
+						<?php endforeach; ?>
+					</select></p>
+			<?php elseif ( 'textarea' === $type ) : ?>
+				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><textarea id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo $max; ?>"<?php echo $req; ?>></textarea></p>
+			<?php else : ?>
+				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><input id="<?php echo esc_attr( $id ); ?>" type="<?php echo esc_attr( $type ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo $max; ?>"<?php echo isset( $auto[ $key ] ) ? ' autocomplete="' . esc_attr( $auto[ $key ] ) . '"' : ''; ?><?php echo $req; ?>></p>
+			<?php
+			endif;
+		endforeach;
+		if ( lse_cf_turnstile_active( $s ) ) :
+			?>
+			<div class="lse-ts"><div class="cf-turnstile" id="lse-turnstile" data-sitekey="<?php echo esc_attr( $s['ts_site'] ); ?>" data-size="flexible" data-action="contact"></div></div>
+			<script>(function(){var t=document.documentElement.getAttribute('data-theme');document.getElementById('lse-turnstile').setAttribute('data-theme',t==='dark'||t==='light'?t:'auto');})();</script>
+		<?php endif; ?>
+		<div class="lse-actions"><?php if ( 'd2' === $design ) : ?><div class="wp-block-button"><button type="submit" class="wp-block-button__link wp-element-button"><?php echo esc_html( $s['button'] ); ?></button></div><?php else : ?><button type="submit"><?php echo esc_html( $s['button'] ); ?></button><?php endif; ?><?php if ( '' !== $s['note'] ) : ?><p class="lse-note"><?php echo esc_html( $s['note'] ); ?></p><?php endif; ?></div>
+	</form>
+	<?php
+	return ob_get_clean();
+}
+
+/* ---------- Submission ---------- */
+add_action( 'admin_post_nopriv_lse_contact', 'lse_contact_handle' );
+add_action( 'admin_post_lse_contact', 'lse_contact_handle' );
+
+function lse_contact_handle() {
+	$back = isset( $_POST['lse_back'] ) ? esc_url_raw( wp_unslash( $_POST['lse_back'] ) ) : home_url( '/' );
+	$back = wp_validate_redirect( $back, home_url( '/' ) );
+	$go   = function ( $status ) use ( $back ) {
+		wp_safe_redirect( add_query_arg( 'lse_contact', $status, $back ) . '#lse-contact' );
+		exit;
+	};
+
+	// Layers 1 + 2: honeypot, signed timestamp. Bots get the normal "thank you".
+	$check = lse_cf_token_check( isset( $_POST['lse_ts'] ) ? sanitize_text_field( wp_unslash( $_POST['lse_ts'] ) ) : '' );
+	if ( ! empty( $_POST['lse_website'] ) || 'bad' === $check || 'fast' === $check ) {
+		lse_cf_count( 'bot' );
+		$go( 'sent' );
+	}
+	if ( 'old' === $check ) {
+		$go( 'expired' );
+	}
+
+	$s  = lse_cf_settings();
+	$ip = lse_client_ip();
+	// Layer 5 (optional): Turnstile.
+	if ( lse_cf_turnstile_active( $s ) ) {
+		$token = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
+		if ( true !== lse_cf_turnstile_verify( $token, $ip ) ) {
+			lse_cf_count( 'captcha' );
+			$go( 'captcha' );
+		}
+	}
+	// Layer 3: rate limit.
+	$key  = 'lse_cf_' . md5( $ip );
+	$hits = (int) get_transient( $key );
+	if ( $hits >= max( 1, (int) $s['rate'] ) ) {
+		lse_cf_count( 'rate' );
+		$go( 'slow' );
+	}
+	set_transient( $key, $hits + 1, 10 * MINUTE_IN_SECONDS );
+
+	// Layer 4: input checks.
+	$types  = lse_cf_field_types();
+	$limits = lse_cf_limits();
+	$f      = [];
+	foreach ( lse_cf_active_fields( $s ) as $k => $def ) {
+		$raw = isset( $_POST[ 'lse_' . $k ] ) ? wp_unslash( $_POST[ 'lse_' . $k ] ) : '';
+		if ( 'checkbox' === $types[ $k ] ) {
+			$v = ! empty( $raw ) ? 'Yes' : 'No';
+		} elseif ( 'textarea' === $types[ $k ] ) {
+			$v = sanitize_textarea_field( (string) $raw );
+		} else {
+			$v = sanitize_text_field( (string) $raw );
+		}
+		if ( 'select' === $types[ $k ] && '' !== $v && ! in_array( $v, array_map( 'trim', preg_split( '/\R/', (string) ( $def['options'] ?? '' ) ) ), true ) ) {
+			$v = '';
+		}
+		$v = mb_substr( $v, 0, $limits[ $k ] ?? 200 );
+		if ( ! empty( $def['req'] ) && ( '' === $v || ( 'checkbox' === $types[ $k ] && 'No' === $v ) ) ) {
+			$go( 'invalid' );
+		}
+		$f[ $k ] = [ 'label' => $def['label'], 'value' => $v ];
+	}
+	if ( ! is_email( $f['email']['value'] ?? '' ) ) {
+		$go( 'invalid' );
+	}
+
+	$val     = function ( $k ) use ( $f ) {
+		return $f[ $k ]['value'] ?? '';
+	};
+	$name    = $val( 'name' ) ?: $val( 'email' );
+	$to      = apply_filters( 'lse_contact_recipient', lse_cf_email_list( $s['recipients'] ) ?: get_option( 'admin_email' ) );
+	$subject = trim( $s['subject_prefix'] . ' ' . ( $val( 'subject' ) ?: ( $val( 'topic' ) ?: 'Message from ' . $name ) ) );
+	$body    = '';
+	foreach ( $f as $k => $row ) {
+		if ( 'message' !== $k ) {
+			$body .= ( 'consent' === $k ? 'OK with emails' : $row['label'] ) . ': ' . $row['value'] . "\n";
+		}
+	}
+	$body   .= "\n" . $val( 'message' ) . "\n\n--\nSent from " . $back;
+	$headers = lse_cf_headers( $s, '"' . str_replace( [ '"', "\r", "\n" ], '', $name ) . '" <' . $val( 'email' ) . '>' );
+	foreach ( lse_cf_email_list( $s['bcc'] ) as $b ) {
+		$headers[] = 'Bcc: ' . $b;
+	}
+
+	// Save to the inbox first, so the message survives an email failure.
+	$enquiry    = function_exists( 'lse_enquiry_save' ) ? lse_enquiry_save( $f, $back ) : 0;
+	$mail_error = '';
+	$catch      = function ( $e ) use ( &$mail_error ) {
+		$mail_error = $e->get_error_message();
+	};
+	add_action( 'wp_mail_failed', $catch );
+	$sent = wp_mail( $to, $subject, $body, $headers );
+	remove_action( 'wp_mail_failed', $catch );
+	if ( function_exists( 'lse_enquiry_mail_status' ) ) {
+		lse_enquiry_mail_status( $enquiry, $sent, $mail_error );
+	}
+	if ( $sent ) {
+		lse_cf_count( 'sent' );
+		if ( ! empty( $s['autoreply'] ) ) {
+			$repl = [];
+			foreach ( $f as $k => $row ) {
+				$repl[ '{' . $k . '}' ] = $row['value'];
+			}
+			$reply_to = lse_cf_email_list( $s['recipients'] );
+			wp_mail( $val( 'email' ), $s['autoreply_subject'], strtr( $s['autoreply_body'], $repl ), lse_cf_headers( $s, $reply_to ? $reply_to[0] : '' ) );
+		}
+	}
+	$go( ( $sent || $enquiry ) ? 'sent' : 'error' );
+}
+
+/* ---------- Settings ---------- */
+add_action( 'admin_init', function () {
+	register_setting( 'lse_contact_group', 'lse_contact', [ 'type' => 'array', 'sanitize_callback' => 'lse_cf_sanitize', 'default' => [] ] );
+} );
+
+function lse_cf_sanitize( $in ) {
+	return lse_sanitize_once( 'lse_contact', $in, 'lse_cf_sanitize_inner' );
+}
+
+function lse_cf_sanitize_inner( $in ) {
+	$in  = is_array( $in ) ? $in : [];
+	$old = lse_cf_settings();
+	$d   = lse_cf_defaults();
+
+	$fields = [];
+	foreach ( lse_cf_default_fields() as $k => $def ) {
+		$r            = (array) ( $in['fields'][ $k ] ?? [] );
+		$fields[ $k ] = [
+			'on'    => 'email' === $k || ! empty( $r['on'] ) ? 1 : 0,
+			'req'   => 'email' === $k || ! empty( $r['req'] ) ? 1 : 0,
+			'label' => sanitize_text_field( $r['label'] ?? '' ) ?: $def['label'],
+			'ph'    => sanitize_text_field( $r['ph'] ?? '' ),
+			'width' => 'full' === ( $r['width'] ?? '' ) ? 'full' : 'half',
+			'order' => (int) ( $r['order'] ?? $def['order'] ),
+		];
+		if ( 'select' === lse_cf_field_types()[ $k ] ) {
+			$fields[ $k ]['options'] = implode( "\n", array_filter( array_map( 'sanitize_text_field', preg_split( '/\R/', (string) ( $r['options'] ?? '' ) ) ) ) );
+		}
+	}
+
+	$secret = $old['ts_secret'];
+	$new    = trim( (string) wp_unslash( $in['ts_secret'] ?? '' ) );
+	if ( ! empty( $in['ts_secret_clear'] ) ) {
+		$secret = '';
+	} elseif ( '' !== $new ) {
+		$secret = lse_is_stored_secret( $new ) ? $new : lse_encrypt( preg_replace( '/[^A-Za-z0-9_\-.]/', '', $new ) );
+	}
+	$from = sanitize_email( $in['from_email'] ?? '' );
+	if ( '' !== trim( (string) ( $in['from_email'] ?? '' ) ) && ! is_email( $from ) ) {
+		add_settings_error( 'lse_contact', 'from', 'The “From email” address is not valid. It was not saved.' );
+		$from = $old['from_email'];
+	}
+	if ( ! lse_cf_email_list( $in['recipients'] ?? '' ) ) {
+		add_settings_error( 'lse_contact', 'to', 'Enter at least one valid recipient address. The previous recipients were kept.' );
+	}
+	return [
+		'design'            => lse_cf_resolve_design( $in['design'] ?? '' ),
+		'fields'            => $fields,
+		'button'            => sanitize_text_field( $in['button'] ?? '' ) ?: $d['button'],
+		'note'              => sanitize_text_field( $in['note'] ?? '' ),
+		'recipients'        => implode( ', ', lse_cf_email_list( $in['recipients'] ?? '' ) ) ?: $old['recipients'],
+		'bcc'               => implode( ', ', lse_cf_email_list( $in['bcc'] ?? '' ) ),
+		'from_name'         => sanitize_text_field( $in['from_name'] ?? '' ),
+		'from_email'        => is_email( $from ) ? $from : '',
+		'subject_prefix'    => sanitize_text_field( $in['subject_prefix'] ?? '' ),
+		'success_message'   => sanitize_text_field( $in['success_message'] ?? '' ) ?: $d['success_message'],
+		'autoreply'         => empty( $in['autoreply'] ) ? 0 : 1,
+		'autoreply_subject' => sanitize_text_field( $in['autoreply_subject'] ?? '' ) ?: $d['autoreply_subject'],
+		'autoreply_body'    => sanitize_textarea_field( $in['autoreply_body'] ?? '' ) ?: $d['autoreply_body'],
+		'turnstile'         => empty( $in['turnstile'] ) ? 0 : 1,
+		'ts_site'           => preg_replace( '/[^A-Za-z0-9_\-]/', '', (string) ( $in['ts_site'] ?? '' ) ),
+		'ts_secret'         => $secret,
+		'rate'              => max( 1, min( 100, (int) ( $in['rate'] ?? 5 ) ) ),
+		'keep_days'         => max( 0, min( 3650, (int) ( $in['keep_days'] ?? 0 ) ) ),
+	];
+}
+
+/* Test email to the form's recipients. */
+add_action( 'admin_post_lse_cf_test', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Unauthorized', '', [ 'response' => 403 ] );
+	}
+	check_admin_referer( 'lse_cf_test' );
+	$s       = lse_cf_settings();
+	$targets = lse_cf_email_list( $s['recipients'] ) ?: [ get_option( 'admin_email' ) ];
+	$error   = '';
+	$catch   = function ( $e ) use ( &$error ) {
+		$error = $e->get_error_message();
+	};
+	add_action( 'wp_mail_failed', $catch );
+	$ok = wp_mail( $targets, trim( $s['subject_prefix'] . ' Test email' ), 'This is a test of the contact form email settings on ' . home_url( '/' ) . ".\nIf you received it, contact form messages will reach this address.", lse_cf_headers( $s ) );
+	remove_action( 'wp_mail_failed', $catch );
+	set_transient( 'lse_cf_test_' . get_current_user_id(), $ok
+		? [ 'success', 'Test email sent to ' . implode( ', ', $targets ) . '. Check the inbox (and spam folder).' ]
+		: [ 'error', 'Test email failed' . ( $error ? ': ' . $error : '.' ) ], 120 );
+	wp_safe_redirect( admin_url( 'admin.php?page=lse&tab=contact' ) );
+	exit;
+} );
+
+function lse_render_contact_tab() {
+	$s = lse_cf_settings();
+	$n = 'lse_contact';
+	settings_errors( 'lse_contact' );
+	$t = get_transient( 'lse_cf_test_' . get_current_user_id() );
+	if ( is_array( $t ) ) {
+		delete_transient( 'lse_cf_test_' . get_current_user_id() );
+		printf( '<div class="notice notice-%s"><p>%s</p></div>', esc_attr( $t[0] ), esc_html( $t[1] ) );
+	}
+	$types = lse_cf_field_types();
+	?>
+	<p style="max-width:900px">Add the form to any page with the shortcode <code>[lse_contact_form]</code> (in a Shortcode block). To use a specific design on one page, add it to the shortcode, e.g. <code>[lse_contact_form design="xllentech-corporate"]</code> (Design 2) or <code>design="rounded"</code> (Design 1); otherwise the design chosen below is used. Links can pre-select the Topic with <code>?topic=</code>. Every message is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a> and emailed to the addresses below; replies go straight to the visitor (<em>Reply-To</em>). Delivery (SMTP) is set on the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email' ) ); ?>">Email / SMTP</a> tab.</p>
+	<form method="post" action="<?php echo esc_url( admin_url( 'options.php' ) ); ?>">
+		<?php settings_fields( 'lse_contact_group' ); ?>
+		<h2 class="title">Design</h2>
+		<table class="form-table" role="presentation" style="max-width:960px">
+			<tr><th scope="row">Form design</th><td><fieldset>
+				<?php foreach ( lse_cf_designs() as $k => $dsg ) : ?>
+					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo $n; ?>[design]" value="<?php echo esc_attr( $k ); ?>" <?php checked( $s['design'], $k ); ?>> <strong><?php echo esc_html( $dsg[0] ); ?></strong> — <?php echo esc_html( $dsg[1] ); ?></label>
+				<?php endforeach; ?>
+				<p class="description">Colours can be matched to your theme with CSS variables: <code>--lse-cf-accent</code>, <code>--lse-cf-button</code>, <code>--lse-cf-field-bg</code>, <code>--lse-cf-border</code>, <code>--lse-cf-label</code>, <code>--lse-cf-text</code>, <code>--lse-cf-focus-bg</code>, <code>--lse-cf-label-font</code>. <code>--lse-cf-scroll-offset</code> keeps the confirmation message clear of a sticky header after sending (default 7.5rem).</p>
+			</fieldset></td></tr>
+		</table>
+
+		<h2 class="title">Fields</h2>
+		<table class="widefat striped" style="max-width:1100px">
+			<thead><tr><th style="width:110px">Field</th><th style="width:50px">Show</th><th style="width:70px">Required</th><th>Label</th><th>Placeholder</th><th style="width:90px">Width</th><th style="width:70px">Order</th></tr></thead>
+			<tbody>
+			<?php foreach ( $s['fields'] as $k => $f ) : $p = $n . '[fields][' . $k . ']'; $fixed = 'email' === $k; ?>
+				<tr>
+					<td><strong><?php echo esc_html( ucfirst( $k ) ); ?></strong><br><span class="description"><?php echo esc_html( $types[ $k ] ); ?></span></td>
+					<td><input type="checkbox" name="<?php echo esc_attr( $p ); ?>[on]" value="1" <?php checked( $f['on'], 1 ); ?><?php disabled( $fixed ); ?> aria-label="Show <?php echo esc_attr( $k ); ?>"></td>
+					<td><input type="checkbox" name="<?php echo esc_attr( $p ); ?>[req]" value="1" <?php checked( $f['req'], 1 ); ?><?php disabled( $fixed ); ?> aria-label="<?php echo esc_attr( $k ); ?> required"></td>
+					<td><input type="text" class="widefat" name="<?php echo esc_attr( $p ); ?>[label]" value="<?php echo esc_attr( $f['label'] ); ?>"></td>
+					<td><?php if ( 'checkbox' !== $types[ $k ] ) : ?><input type="text" class="widefat" name="<?php echo esc_attr( $p ); ?>[ph]" value="<?php echo esc_attr( $f['ph'] ); ?>"><?php endif; ?>
+						<?php if ( 'select' === $types[ $k ] ) : ?><textarea class="widefat" rows="3" name="<?php echo esc_attr( $p ); ?>[options]" placeholder="One option per line" style="margin-top:.3rem"><?php echo esc_textarea( $f['options'] ?? '' ); ?></textarea><?php endif; ?></td>
+					<td><?php if ( ! in_array( $types[ $k ], [ 'textarea', 'checkbox' ], true ) ) : ?><select name="<?php echo esc_attr( $p ); ?>[width]"><option value="half" <?php selected( $f['width'], 'half' ); ?>>Half</option><option value="full" <?php selected( $f['width'], 'full' ); ?>>Full</option></select><?php else : ?>Full<input type="hidden" name="<?php echo esc_attr( $p ); ?>[width]" value="full"><?php endif; ?></td>
+					<td><input type="number" class="small-text" name="<?php echo esc_attr( $p ); ?>[order]" value="<?php echo (int) $f['order']; ?>"></td>
+				</tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table>
+		<p class="description">Email is always shown and required. Lower order numbers come first; two “Half” fields in a row sit side by side. The Topic field is a dropdown — list its options one per line.</p>
+		<table class="form-table" role="presentation" style="max-width:960px">
+			<tr><th scope="row"><label for="lse-cf-btn">Button text</label></th><td><input id="lse-cf-btn" class="regular-text" type="text" name="<?php echo $n; ?>[button]" value="<?php echo esc_attr( $s['button'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-note">Note next to the button</label></th><td><input id="lse-cf-note" class="large-text" type="text" name="<?php echo $n; ?>[note]" value="<?php echo esc_attr( $s['note'] ); ?>" placeholder="e.g. We’ll only use your details to respond to your enquiry."><p class="description">Optional.</p></td></tr>
+		</table>
+
+		<h2 class="title">Email</h2>
+		<table class="form-table" role="presentation" style="max-width:960px">
+			<tr><th scope="row"><label for="lse-cf-to">Send messages to</label></th><td><input id="lse-cf-to" class="regular-text" type="text" name="<?php echo $n; ?>[recipients]" value="<?php echo esc_attr( $s['recipients'] ); ?>"><p class="description">One or more addresses, separated by commas.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-bcc">BCC</label></th><td><input id="lse-cf-bcc" class="regular-text" type="text" name="<?php echo $n; ?>[bcc]" value="<?php echo esc_attr( $s['bcc'] ); ?>"><p class="description">Optional hidden copies.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-fn">From name</label></th><td><input id="lse-cf-fn" class="regular-text" type="text" name="<?php echo $n; ?>[from_name]" value="<?php echo esc_attr( $s['from_name'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-fe">From email</label></th><td><input id="lse-cf-fe" class="regular-text" type="email" name="<?php echo $n; ?>[from_email]" value="<?php echo esc_attr( $s['from_email'] ); ?>" placeholder="noreply@<?php echo esc_attr( preg_replace( '/^(www|new|staging)\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ); ?>"><p class="description">Optional. Leave empty to use the sender from the Email / SMTP tab (recommended).</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-sp">Subject prefix</label></th><td><input id="lse-cf-sp" class="regular-text" type="text" name="<?php echo $n; ?>[subject_prefix]" value="<?php echo esc_attr( $s['subject_prefix'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-ok">Success message</label></th><td><input id="lse-cf-ok" class="large-text" type="text" name="<?php echo $n; ?>[success_message]" value="<?php echo esc_attr( $s['success_message'] ); ?>"></td></tr>
+			<tr><th scope="row">Auto-reply</th><td><label><input type="checkbox" name="<?php echo $n; ?>[autoreply]" value="1" <?php checked( $s['autoreply'], 1 ); ?>> Send the visitor a confirmation email</label></td></tr>
+			<tr><th scope="row"><label for="lse-cf-as">Auto-reply subject</label></th><td><input id="lse-cf-as" class="regular-text" type="text" name="<?php echo $n; ?>[autoreply_subject]" value="<?php echo esc_attr( $s['autoreply_subject'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-ab">Auto-reply message</label></th><td><textarea id="lse-cf-ab" class="large-text" rows="6" name="<?php echo $n; ?>[autoreply_body]"><?php echo esc_textarea( $s['autoreply_body'] ); ?></textarea><p class="description">Placeholders: <code>{name}</code>, <code>{company}</code>, <code>{email}</code>, <code>{subject}</code>, <code>{topic}</code>.</p></td></tr>
+		</table>
+
+		<h2 class="title">Spam protection</h2>
+		<table class="form-table" role="presentation" style="max-width:960px">
+			<tr><th scope="row"><label for="lse-cf-rate">Rate limit</label></th><td><input id="lse-cf-rate" class="small-text" type="number" min="1" max="100" name="<?php echo $n; ?>[rate]" value="<?php echo (int) $s['rate']; ?>"> messages per visitor per 10 minutes</td></tr>
+			<tr><th scope="row">Cloudflare Turnstile</th><td><label><input type="checkbox" name="<?php echo $n; ?>[turnstile]" value="1" <?php checked( $s['turnstile'], 1 ); ?>> Require the Turnstile check (optional extra layer)</label>
+				<p class="description">Create a free widget at <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank" rel="noopener">Cloudflare → Turnstile</a> and add your domain(s) as allowed hostnames. Status: <strong><?php echo lse_cf_turnstile_active( $s ) ? 'active' : 'off'; ?></strong>.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-tss">Site key</label></th><td><input id="lse-cf-tss" class="regular-text code" type="text" name="<?php echo $n; ?>[ts_site]" value="<?php echo esc_attr( $s['ts_site'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-tsk">Secret key</label></th><td><input id="lse-cf-tsk" class="regular-text code" type="password" name="<?php echo $n; ?>[ts_secret]" value="" autocomplete="new-password" placeholder="<?php echo '' !== $s['ts_secret'] ? 'Saved — leave empty to keep' : ''; ?>">
+				<?php if ( '' !== $s['ts_secret'] ) : ?><label style="margin-left:8px"><input type="checkbox" name="<?php echo $n; ?>[ts_secret_clear]" value="1"> Remove saved key</label><?php endif; ?>
+				<p class="description">Stored encrypted and never shown again.</p></td></tr>
+		</table>
+
+		<h2 class="title">Enquiries inbox</h2>
+		<table class="form-table" role="presentation" style="max-width:960px">
+			<tr><th scope="row"><label for="lse-cf-keep">Keep enquiries</label></th><td><input id="lse-cf-keep" class="small-text" type="number" min="0" max="3650" name="<?php echo $n; ?>[keep_days]" value="<?php echo (int) $s['keep_days']; ?>"> days &nbsp;<span class="description">0 = keep until you delete them</span></td></tr>
+		</table>
+		<?php submit_button( 'Save contact form settings' ); ?>
+	</form>
+	<h2 class="title">Send a test email</h2>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+		<input type="hidden" name="action" value="lse_cf_test"><?php wp_nonce_field( 'lse_cf_test' ); ?>
+		<p>Sends a test message to the recipients above using the saved settings. <?php submit_button( 'Send test email', 'secondary', 'submit', false ); ?></p>
+	</form>
+	<?php
+}
+
+/* ---------- Spam protection tab ---------- */
+add_action( 'admin_post_lse_cf_reset', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Unauthorized', '', [ 'response' => 403 ] );
+	}
+	check_admin_referer( 'lse_cf_reset' );
+	delete_option( 'lse_contact_stats' );
+	wp_safe_redirect( admin_url( 'admin.php?page=lse&tab=spam&reset=1' ) );
+	exit;
+} );
+
+function lse_render_spam_tab() {
+	$st       = (array) get_option( 'lse_contact_stats', [] );
+	$n        = function ( $k ) use ( $st ) {
+		return number_format_i18n( (int) ( $st[ $k ] ?? 0 ) );
+	};
+	$s        = lse_cf_settings();
+	$remote   = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) : '';
+	$behindcf = isset( $_SERVER['HTTP_CF_CONNECTING_IP'] ) && lse_client_ip() !== $remote;
+	$last     = ! empty( $st['last'] ) ? sprintf( '%s ago', human_time_diff( (int) $st['last'] ) ) : 'never';
+	$since    = ! empty( $st['since'] ) ? wp_date( get_option( 'date_format' ), (int) $st['since'] ) : '';
+	$inbox    = (int) ( wp_count_posts( 'lse_enquiry' )->private ?? 0 );
+	if ( isset( $_GET['reset'] ) ) {
+		echo '<div class="notice notice-success"><p>Counters reset.</p></div>';
+	}
+	?>
+	<style>
+		.lse-spam .card{max-width:none;padding:1.25rem 1.5rem;margin:0 0 1.25rem}
+		.lse-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin:1rem 0}
+		.lse-stat{border:1px solid #dcdcde;border-radius:6px;padding:.8rem 1rem;background:#fff}.lse-stat b{display:block;font-size:22px;line-height:1.3;font-weight:600}
+		.lse-layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:.9rem}
+		.lse-layer{border:1px solid #dcdcde;border-radius:6px;padding:.9rem 1.1rem;background:#f6f7f7}
+		.lse-layer h3{display:flex;align-items:center;gap:.5rem;margin:.1rem 0 .5rem;font-size:14px}
+		.lse-layer h3 span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#2271b1;color:#fff;font-size:12px}
+		.lse-layer ul{list-style:disc;margin:.3rem 0 0 1.2rem}.lse-layer p{margin:.3rem 0}.lse-ok{color:#008a20;font-weight:600}.lse-off{color:#787c82;font-weight:600}
+	</style>
+	<div class="lse-spam">
+	<div class="card">
+		<h2>How the contact form blocks spam</h2>
+		<p>The contact form has four layers of protection built in. They are invisible to real visitors &mdash; no puzzles &mdash; and need no setup. An optional fifth layer (Cloudflare Turnstile) can be added if spam starts getting through.</p>
+		<div class="lse-stats">
+			<div class="lse-stat"><b><?php echo esc_html( $n( 'bot' ) ); ?></b>Bot submissions blocked</div>
+			<div class="lse-stat"><b><?php echo esc_html( $n( 'rate' ) ); ?></b>Rate-limited attempts</div>
+			<?php if ( lse_cf_turnstile_active( $s ) || ! empty( $st['captcha'] ) ) : ?><div class="lse-stat"><b><?php echo esc_html( $n( 'captcha' ) ); ?></b>Failed Turnstile checks</div><?php endif; ?>
+			<div class="lse-stat"><b><?php echo esc_html( number_format_i18n( $inbox ) ); ?></b><a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries received</a></div>
+			<div class="lse-stat"><b style="font-size:16px"><?php echo esc_html( $last ); ?></b>Last blocked attempt</div>
+		</div>
+		<p class="description">Counted since <?php echo $since ? esc_html( $since ) : 'the first submission'; ?>. Counters are written only when the form is submitted &mdash; nothing runs on normal page views.
+			<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=lse_cf_reset' ), 'lse_cf_reset' ) ); ?>" onclick="return confirm('Reset all counters to zero?')">Reset counters</a></p>
+		<div class="lse-layers">
+			<div class="lse-layer"><h3><span>1</span>Honeypot field</h3><p>The form contains a hidden &ldquo;website&rdquo; field that people never see. Simple bots fill in every field they find &mdash; if that field has anything in it, the submission is treated as spam.</p></div>
+			<div class="lse-layer"><h3><span>2</span>Signed timestamp</h3><p>When the page loads, the form receives a hidden timestamp signed with your site&rsquo;s secret keys, which bots can&rsquo;t forge. On submit:</p>
+				<ul><li>Missing or tampered signature &rarr; spam (blocks bots posting directly without loading the page).</li><li>Sent within 3 seconds of the page loading &rarr; spam (no human types that fast).</li><li>Page opened more than 3 days ago &rarr; the visitor is asked to send again.</li></ul><p>Works with page caching, unlike WordPress nonces.</p></div>
+			<div class="lse-layer"><h3><span>3</span>Rate limiting</h3><p>Each visitor IP address can send <?php echo (int) $s['rate']; ?> messages per 10 minutes. Further attempts are refused with an error message.</p>
+				<p>Behind Cloudflare, the visitor&rsquo;s real IP address is used &mdash; not Cloudflare&rsquo;s (only when the request truly comes from Cloudflare, so it can&rsquo;t be faked). <?php echo $behindcf ? '<span class="lse-ok">Cloudflare detected &#10003;</span>' : '<span class="lse-off">Not behind Cloudflare &mdash; the connecting IP is used.</span>'; ?></p></div>
+			<div class="lse-layer"><h3><span>4</span>Input checks</h3><ul><li>Required fields and a valid email address are enforced.</li><li>Every field is cleaned (sanitized) before it is saved or emailed, with length limits (e.g. name 100, subject 200, message 5,000 characters).</li><li>Dropdown answers must be one of your options. Email headers are built only from cleaned values, so the form can&rsquo;t be abused to add extra recipients.</li></ul></div>
+			<div class="lse-layer"><h3><span>5</span>Cloudflare Turnstile <span style="background:none;color:#646970;width:auto;font-size:12px;font-weight:400">(optional)</span></h3><p>A privacy-friendly check from Cloudflare, usually invisible. Verified on the server; if it fails, nothing is sent. <?php echo lse_cf_turnstile_active( $s ) ? '<span class="lse-ok">Active &#10003;</span>' : '<span class="lse-off">Off</span> &mdash; turn on in the <a href="' . esc_url( admin_url( 'admin.php?page=lse&tab=contact' ) ) . '">Contact Form tab</a>.'; ?></p></div>
+		</div>
+		<p style="margin-top:1rem"><strong>Bots are not told they were caught.</strong> When layer 1 or 2 catches a bot, it is shown the normal &ldquo;Thank you&rdquo; confirmation, so it has no reason to adapt. Nothing is saved or emailed.</p>
+	</div>
+	<div class="card">
+		<h2>What it doesn&rsquo;t do</h2>
+		<ul style="list-style:disc;margin-left:1.2rem">
+			<li><strong>No content filtering.</strong> Messages full of links or spam keywords are not checked.</li>
+			<li><strong>Advanced bots</strong> that run a real browser and wait a few seconds can get past layers 1 and 2 &mdash; Turnstile (layer 5) stops most of those.</li>
+			<li><strong>Human spammers</strong> typing messages by hand get through &mdash; rate limiting only slows them down.</li>
+		</ul>
+		<p>For a business site this stops the vast majority of automated form spam. Every message that gets through is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a>, so you&rsquo;ll notice quickly if spam increases.</p>
+	</div>
+
+	<?php
+	$ts_on  = lse_cf_turnstile_active( $s );
+	?>
+	<style>.lse-warn{color:#996800;font-weight:600}.lse-opt{display:grid;grid-template-columns:200px 1fr;gap:.25rem 1.5rem;padding:.9rem 0;border-top:1px solid #f0f0f1}.lse-opt:first-of-type{border-top:0}.lse-opt p{margin:0}.lse-ref{border-collapse:collapse;width:100%;max-width:900px}.lse-ref th,.lse-ref td{text-align:left;padding:.5rem .75rem;border-bottom:1px solid #f0f0f1;vertical-align:top}.lse-ref th{width:170px;font-weight:400;color:#50575e}.lse-ref code{font-size:12px}</style>
+	<div class="card">
+		<h2>If spam starts getting through</h2>
+		<div class="lse-opt"><div><strong>Cloudflare Turnstile</strong><br><span class="<?php echo $ts_on ? 'lse-ok' : 'lse-warn'; ?>"><?php echo $ts_on ? 'Active &#10003;' : 'Not added'; ?></span></div>
+			<p>Recommended first step. A free, privacy-friendly, usually invisible check from Cloudflare<?php echo $behindcf ? ' (which this site already uses)' : ''; ?>. Stops browser-based bots that pass the built-in layers. Add your keys in the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=contact' ) ); ?>">Contact Form tab</a>.</p></div>
+		<p class="description" style="margin-top:.5rem">It doesn&rsquo;t change how the form looks for normal visitors.</p>
+	</div>
+
+	<div class="card">
+		<h2>Technical reference</h2>
+		<table class="lse-ref"><tbody>
+			<tr><th>Form</th><td>Shortcode <code>[lse_contact_form]</code> (optional <code>design="d1|d2|rounded|xllentech-corporate"</code>) &rarr; <code>lse_contact_form_shortcode()</code>; filter <code>lse_cf_selected_topic</code> pre-selects the Topic</td></tr>
+			<tr><th>Form handler</th><td><code>includes/contact.php</code> &rarr; <code>lse_contact_handle()</code> (via <code>admin-post.php?action=lse_contact</code>)</td></tr>
+			<tr><th>Limits</th><td>min <code>3</code> s, max page age <code>3</code> days, rate <code><?php echo (int) $s['rate']; ?></code> per <code>10</code> min per IP; field lengths in <code>lse_cf_limits()</code></td></tr>
+			<tr><th>Honeypot field</th><td><code>lse_website</code></td></tr>
+			<tr><th>Signature</th><td><code>hash_hmac( 'sha256', 'lse_contact|' . timestamp, wp_salt( 'nonce' ) )</code> &mdash; changes if the site&rsquo;s security keys/salts change</td></tr>
+			<tr><th>Rate-limit storage</th><td>Transient per hashed IP (<code>lse_cf_{md5(ip)}</code>), real IP via <code>lse_client_ip()</code></td></tr>
+			<tr><th>Counters</th><td>Option <code>lse_contact_stats</code> (not autoloaded; written only on submit)</td></tr>
+			<tr><th>Settings</th><td>Option <code>lse_contact</code> (Turnstile secret encrypted)</td></tr>
+			<tr><th>Saved enquiries</th><td>Private post type <code>lse_enquiry</code>, fields in meta <code>_lse_fields</code>; delivery status <code>_lse_mail</code> = sent / failed</td></tr>
+		</tbody></table>
+	</div>
+	</div>
+	<?php
+}
