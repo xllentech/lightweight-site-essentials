@@ -8,7 +8,7 @@ Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Site essentials in one tiny plugin: a spam-protected contact form with an enquiries inbox, SMTP email, region-aware cookie consent with Google Analytics, a custom login URL, 301 redirects, a 404 log and revision cleanup.
+WordPress Site essentials in one tiny plugin: a spam-protected contact form with an enquiries inbox, SMTP email, region-aware cookie consent with Google Analytics, a custom login URL, 301 redirects, a 404 log and revision cleanup.
 
 == Description ==
 
