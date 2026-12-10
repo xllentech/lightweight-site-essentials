@@ -1,14 +1,14 @@
-=== Lightweight Site Essentials – Contact Form, SMTP, Cookie Consent, Hide Login, Redirects, 404 Log & Revisions Cleanup ===
+=== Lightweight Site Essentials ===
 Contributors: xllentech
 Tags: contact form, smtp, cookie consent, hide login, redirect
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.2
+Stable tag: 1.6.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-WordPress Site essentials in one tiny plugin: a spam-protected contact form with an enquiries inbox, SMTP email, region-aware cookie consent with Google Analytics, a custom login URL, 301 redirects, a 404 log and revision cleanup.
+Contact form with enquiries inbox, SMTP, cookie consent for Google Analytics, hide login, redirects, 404 log and revision cleanup in one small plugin.
 
 == Description ==
 
@@ -79,7 +79,47 @@ In the browser, from Cloudflare's `/cdn-cgi/trace` endpoint on your own domain, 
 = Is this legal advice? =
 No. Check the privacy requirements that apply to your business with a qualified adviser.
 
+== Screenshots ==
+
+1. The contact form on the front end (Design 1).
+2. Contact form settings: design, and which fields to show, require and order.
+3. Spam protection: counters and how each layer works.
+
+== External services ==
+
+This plugin connects to the following third-party services, only when you turn on the feature that needs them. Nothing is sent to XllenTech.
+
+= Cloudflare Turnstile (optional spam check on the contact form) =
+Used to tell real visitors from bots when you enable Turnstile and enter your own site and secret keys under Site Essentials → Contact Form.
+* On pages with the contact form, the visitor's browser loads `https://challenges.cloudflare.com/turnstile/v0/api.js`, which runs Cloudflare's check and may send Cloudflare browser and device signals.
+* When the form is submitted, your server sends the Turnstile token, your secret key and the visitor's IP address to `https://challenges.cloudflare.com/turnstile/v0/siteverify` to verify it.
+Cloudflare [Terms of use](https://www.cloudflare.com/website-terms/), [Privacy policy](https://www.cloudflare.com/privacypolicy/), [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/).
+
+= Cloudflare country lookup (cookie consent) =
+When cookie consent is set to "region-aware", the visitor's browser requests `/cdn-cgi/trace` on your own domain to read the visitor's country, which decides whether consent is required before analytics. This works only if your site is proxied through Cloudflare; the request goes to your own domain and no data is sent elsewhere by the plugin.
+Cloudflare [Terms of use](https://www.cloudflare.com/website-terms/), [Privacy policy](https://www.cloudflare.com/privacypolicy/).
+
+= Google Analytics and Google Ads (gtag.js) =
+When you enter a Google Analytics measurement ID (and, optionally, a Google Ads ID), the visitor's browser loads `https://www.googletagmanager.com/gtag/js` and sends page views and Google Consent Mode signals to Google. In opt-in regions this happens only after the visitor accepts (or, with Advanced consent mode enabled, as cookieless pings before consent). Logged-in users are never tracked.
+Google [Terms of service](https://policies.google.com/terms), [Privacy policy](https://policies.google.com/privacy).
+
+= Meta Pixel (optional, "Analytics + Advertising" level only) =
+When you enter a Meta Pixel ID, the visitor's browser loads `https://connect.facebook.net/en_US/fbevents.js` and sends page views to Meta, only after the visitor accepts marketing cookies.
+Meta [Terms](https://www.facebook.com/legal/terms), [Privacy policy](https://www.facebook.com/privacy/policy/).
+
+= LinkedIn Insight Tag (optional, "Analytics + Advertising" level only) =
+When you enter a LinkedIn partner ID, the visitor's browser loads `https://snap.licdn.com/li.lms-analytics/insight.min.js` and sends page views to LinkedIn, only after the visitor accepts marketing cookies.
+LinkedIn [User agreement](https://www.linkedin.com/legal/user-agreement), [Privacy policy](https://www.linkedin.com/legal/privacy-policy).
+
+= Your SMTP server =
+When you set up SMTP, WordPress email (including contact form messages) is sent through the mail server you enter, under that provider's terms and privacy policy.
+
 == Changelog ==
+
+= 1.6.3 =
+* WordPress.org readiness: database queries use prepared statements for table names and ID lists, all admin output is escaped, inline scripts are printed with wp_print_inline_script_tag(), and exports use wp_delete_file().
+* Contact form designs are now simply named "Design 1" and "Design 2". Use `design="d1"` or `design="d2"` in the shortcode; the older design names still work.
+* Readme: "External services" section listing every third-party service and when it is used, screenshots list, shorter plugin name and summary.
 
 = 1.6.2 =
 * Fix: the reply name showed with escaped quotes in the To line when replying to a form email ("\"Jane\"" <…>). Reply-To is now Jane <jane@example.com>; commas and semicolons in names are removed so the header can't be split.

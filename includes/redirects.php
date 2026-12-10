@@ -54,7 +54,7 @@ function lse_redirect_normalize( $path ) {
 function lse_redirects_rebuild_cache() {
 	global $wpdb;
 	$map = [ 'exact' => [], 'wild' => [] ];
-	foreach ( (array) $wpdb->get_results( 'SELECT id, source, target, code FROM ' . lse_redirects_table() . ' ORDER BY id ASC' ) as $r ) {
+	foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, source, target, code FROM %i ORDER BY id ASC', lse_redirects_table() ) ) as $r ) {
 		if ( '*' === substr( $r->source, -1 ) ) {
 			$map['wild'][] = [ substr( $r->source, 0, -1 ), (int) $r->id, $r->target, (int) $r->code ];
 		} else {
@@ -107,7 +107,7 @@ add_action( 'template_redirect', function () {
 	list( $id, $target, $code ) = $rule;
 
 	global $wpdb;
-	$wpdb->query( $wpdb->prepare( 'UPDATE ' . lse_redirects_table() . ' SET hits = hits + 1, last_hit = %s WHERE id = %d', current_time( 'mysql', true ), $id ) );
+	$wpdb->query( $wpdb->prepare( 'UPDATE %i SET hits = hits + 1, last_hit = %s WHERE id = %d', lse_redirects_table(), current_time( 'mysql', true ), $id ) );
 	$GLOBALS['lse_skip_404_log'] = true;
 
 	if ( 410 === $code ) {
@@ -236,11 +236,13 @@ add_action( 'admin_post_lse_redirect_action', function () {
 				$ok++;
 			}
 		}
+		/* translators: %d: number of redirects saved. */
 		array_unshift( $msgs, sprintf( _n( '%d redirect saved.', '%d redirects saved.', $ok, 'lightweight-site-essentials' ), $ok ) );
 	} elseif ( 'delete' === $do && ! empty( $_POST['ids'] ) ) {
 		$ids = array_filter( array_map( 'absint', (array) wp_unslash( $_POST['ids'] ) ) );
 		if ( $ids ) {
-			$n      = $wpdb->query( 'DELETE FROM ' . lse_redirects_table() . ' WHERE id IN (' . implode( ',', $ids ) . ')' ); // ints only
+			$n      = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( [ lse_redirects_table() ], $ids ) ) );
+			/* translators: %d: number of redirects deleted. */
 			$msgs[] = sprintf( _n( '%d redirect deleted.', '%d redirects deleted.', (int) $n, 'lightweight-site-essentials' ), (int) $n );
 		}
 	}
@@ -261,12 +263,12 @@ add_action( 'admin_post_lse_redirect_export', function () {
 	header( 'Content-Disposition: attachment; filename="redirects-' . gmdate( 'Y-m-d' ) . '.csv"' );
 	$out = fopen( 'php://output', 'w' );
 	fputcsv( $out, [ 'Old URL', 'New URL', 'Type', 'Hits', 'Last hit (UTC)' ] );
-	foreach ( $wpdb->get_results( 'SELECT source, target, code, hits, last_hit FROM ' . lse_redirects_table() . ' ORDER BY source', ARRAY_N ) as $r ) {
+	foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT source, target, code, hits, last_hit FROM %i ORDER BY source', lse_redirects_table() ), ARRAY_N ) as $r ) {
 		fputcsv( $out, array_map( function ( $v ) {
 			return preg_match( '/^[=+\-@\t\r]/', (string) $v ) ? "'" . $v : $v;
 		}, $r ) );
 	}
-	fclose( $out );
+	fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://output stream for the download, not a file.
 	exit;
 } );
 

@@ -231,7 +231,7 @@ add_action( 'wp_footer', function () {
 		. '.lse-pf{padding:1rem 1.3rem;border-top:1px solid var(--_bd);display:grid;gap:.6rem}.lse-pf .lse-actions{display:flex}'
 		. '@media(min-width:782px){.lse.is-left{left:24px;right:auto;bottom:24px}.lse.is-right{right:24px;left:auto;bottom:24px}.lse.is-center{left:50%;right:auto;transform:translateX(-50%);width:calc(100% - 48px);bottom:24px}}'
 		. '@media(prefers-reduced-motion:reduce){.lse-sw span,.lse-sw span:after,.lse-btn{transition:none}}';
-	printf( "<style id=\"lse-css\">%s</style>\n", $css ); // static string
+	printf( "<style id=\"lse-css\">%s</style>\n", wp_strip_all_tags( $css ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static CSS built from constants, no user input.
 
 	$js = <<<'JS'
 (function(c){var d=document,w=window,K='lse_consent',ads=c.level==='ads',T=c.t,el,pn,ov,optin=true,decided=false,
@@ -316,14 +316,14 @@ function lse_render_cookies_tab() {
 		<h2 class="title">Tracking</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
 			<tr><th scope="row">Banner &amp; tracking</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Enable the cookie banner and tracking</label></td></tr>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Enable the cookie banner and tracking</label></td></tr>
 			<tr><th scope="row">Tracking level</th>
 				<td><fieldset>
-					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo $n; ?>[level]" value="analytics" <?php checked( $s['level'], 'analytics' ); ?>> <strong>Analytics only</strong> — Google Analytics with a simple Accept / Reject. Advertising signals are always denied.</label>
-					<label style="display:block"><input type="radio" name="<?php echo $n; ?>[level]" value="ads" <?php checked( $s['level'], 'ads' ); ?>> <strong>Analytics + Advertising</strong> — Google Consent Mode v2 ad signals, optional Google Ads / Meta / LinkedIn tags, and separate Analytics and Marketing choices with a &ldquo;Manage preferences&rdquo; panel. Use this to measure ad conversions.</label>
+					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo esc_attr( $n ); ?>[level]" value="analytics" <?php checked( $s['level'], 'analytics' ); ?>> <strong>Analytics only</strong> — Google Analytics with a simple Accept / Reject. Advertising signals are always denied.</label>
+					<label style="display:block"><input type="radio" name="<?php echo esc_attr( $n ); ?>[level]" value="ads" <?php checked( $s['level'], 'ads' ); ?>> <strong>Analytics + Advertising</strong> — Google Consent Mode v2 ad signals, optional Google Ads / Meta / LinkedIn tags, and separate Analytics and Marketing choices with a &ldquo;Manage preferences&rdquo; panel. Use this to measure ad conversions.</label>
 				</fieldset></td></tr>
 			<tr><th scope="row"><label for="lse-ga">Google Analytics ID</label></th>
-				<td><input id="lse-ga" class="regular-text code" type="text" name="<?php echo $n; ?>[ga_id]" value="<?php echo esc_attr( $s['ga_id'] ); ?>" placeholder="G-XXXXXXXXXX">
+				<td><input id="lse-ga" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[ga_id]" value="<?php echo esc_attr( $s['ga_id'] ); ?>" placeholder="G-XXXXXXXXXX">
 				<p class="description">Measurement ID (<code>G-…</code>) or Google tag ID (<code>GT-…</code>). Don&rsquo;t also load Analytics from another plugin (e.g. Site Kit), or it will run without consent.</p></td></tr>
 		</table>
 
@@ -331,14 +331,14 @@ function lse_render_cookies_tab() {
 		<h2 class="title">Advertising <span style="font-weight:400;font-size:13px">(loaded only with Marketing consent)</span></h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
 			<tr><th scope="row"><label for="lse-aw">Google Ads ID</label></th>
-				<td><input id="lse-aw" class="regular-text code" type="text" name="<?php echo $n; ?>[aw_id]" value="<?php echo esc_attr( $s['aw_id'] ); ?>" placeholder="AW-123456789">
+				<td><input id="lse-aw" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[aw_id]" value="<?php echo esc_attr( $s['aw_id'] ); ?>" placeholder="AW-123456789">
 				<p class="description">Optional. Not needed if your Google Ads conversions are imported from Google Analytics key events.</p></td></tr>
 			<tr><th scope="row"><label for="lse-fb">Meta Pixel ID</label></th>
-				<td><input id="lse-fb" class="regular-text code" type="text" name="<?php echo $n; ?>[fb_id]" value="<?php echo esc_attr( $s['fb_id'] ); ?>" placeholder="123456789012345"></td></tr>
+				<td><input id="lse-fb" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[fb_id]" value="<?php echo esc_attr( $s['fb_id'] ); ?>" placeholder="123456789012345"></td></tr>
 			<tr><th scope="row"><label for="lse-li">LinkedIn Partner ID</label></th>
-				<td><input id="lse-li" class="regular-text code" type="text" name="<?php echo $n; ?>[li_id]" value="<?php echo esc_attr( $s['li_id'] ); ?>" placeholder="1234567"></td></tr>
+				<td><input id="lse-li" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[li_id]" value="<?php echo esc_attr( $s['li_id'] ); ?>" placeholder="1234567"></td></tr>
 			<tr><th scope="row">Google consent mode</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[advanced]" value="1" <?php checked( $s['advanced'], 1 ); ?>> Advanced: load Google tags before consent and send cookieless pings</label>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[advanced]" value="1" <?php checked( $s['advanced'], 1 ); ?>> Advanced: load Google tags before consent and send cookieless pings</label>
 				<p class="description">Lets Google model conversions from visitors who decline (needs enough traffic). No cookies are set without consent, but some EU regulators question sending any data before consent. Off = Basic mode: nothing loads from Google until consent.</p></td></tr>
 		</table>
 		</div>
@@ -347,39 +347,39 @@ function lse_render_cookies_tab() {
 		<table class="form-table" role="presentation" style="max-width:960px">
 			<tr><th scope="row">Consent mode</th>
 				<td><fieldset><?php foreach ( $modes as $k => $label ) : ?>
-					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo $n; ?>[mode]" value="<?php echo esc_attr( $k ); ?>" <?php checked( $s['mode'], $k ); ?>> <?php echo wp_kses( $label, [ 'strong' => [] ] ); ?></label>
+					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo esc_attr( $n ); ?>[mode]" value="<?php echo esc_attr( $k ); ?>" <?php checked( $s['mode'], $k ); ?>> <?php echo wp_kses( $label, [ 'strong' => [] ] ); ?></label>
 				<?php endforeach; ?></fieldset></td></tr>
 			<tr><th scope="row"><label for="lse-countries">Ask-first countries</label></th>
-				<td><textarea id="lse-countries" class="large-text code" rows="2" name="<?php echo $n; ?>[countries]"><?php echo esc_textarea( $s['countries'] ); ?></textarea>
+				<td><textarea id="lse-countries" class="large-text code" rows="2" name="<?php echo esc_attr( $n ); ?>[countries]"><?php echo esc_textarea( $s['countries'] ); ?></textarea>
 				<p class="description">Two-letter country codes separated by spaces. Default: EU, EEA, United Kingdom and Switzerland. Country detection needs the site to be proxied through Cloudflare.</p></td></tr>
 			<tr><th scope="row">Country unknown</th>
-				<td><label style="margin-right:1.2rem"><input type="radio" name="<?php echo $n; ?>[unknown]" value="optin" <?php checked( $s['unknown'], 'optin' ); ?>> Ask first (safer)</label>
-				<label><input type="radio" name="<?php echo $n; ?>[unknown]" value="optout" <?php checked( $s['unknown'], 'optout' ); ?>> Opt-out notice</label></td></tr>
+				<td><label style="margin-right:1.2rem"><input type="radio" name="<?php echo esc_attr( $n ); ?>[unknown]" value="optin" <?php checked( $s['unknown'], 'optin' ); ?>> Ask first (safer)</label>
+				<label><input type="radio" name="<?php echo esc_attr( $n ); ?>[unknown]" value="optout" <?php checked( $s['unknown'], 'optout' ); ?>> Opt-out notice</label></td></tr>
 			<tr><th scope="row"><label for="lse-dom">Cookie domain</label></th>
-				<td><input id="lse-dom" class="regular-text code" type="text" name="<?php echo $n; ?>[cookie_domain]" value="<?php echo esc_attr( $s['cookie_domain'] ); ?>" placeholder=".<?php echo esc_attr( preg_replace( '/^(www|new|staging)\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ); ?>">
+				<td><input id="lse-dom" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[cookie_domain]" value="<?php echo esc_attr( $s['cookie_domain'] ); ?>" placeholder=".<?php echo esc_attr( preg_replace( '/^(www|new|staging)\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ); ?>">
 				<p class="description">Optional. Set to your main domain (with a leading dot) to share the visitor&rsquo;s choice with subdomains, e.g. an app at <code>app.example.com</code>. Empty = this site only. Apps can read <code>lse_consent</code> (<code>a1m0</code> = analytics yes, marketing no).</p></td></tr>
 			<tr><th scope="row"><label for="lse-days">Remember choice for</label></th>
-				<td><input id="lse-days" class="small-text" type="number" min="1" max="395" name="<?php echo $n; ?>[days]" value="<?php echo esc_attr( $s['days'] ); ?>"> days</td></tr>
+				<td><input id="lse-days" class="small-text" type="number" min="1" max="395" name="<?php echo esc_attr( $n ); ?>[days]" value="<?php echo esc_attr( $s['days'] ); ?>"> days</td></tr>
 		</table>
 
 		<h2 class="title">Banner</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
 			<tr><th scope="row"><label for="lse-msg">Ask-first text</label></th>
-				<td><textarea id="lse-msg" class="large-text" rows="2" name="<?php echo $n; ?>[message]" placeholder="<?php echo esc_attr( $tx['message'] ); ?>"><?php echo esc_textarea( $s['message'] ); ?></textarea></td></tr>
+				<td><textarea id="lse-msg" class="large-text" rows="2" name="<?php echo esc_attr( $n ); ?>[message]" placeholder="<?php echo esc_attr( $tx['message'] ); ?>"><?php echo esc_textarea( $s['message'] ); ?></textarea></td></tr>
 			<tr><th scope="row"><label for="lse-notice">Opt-out notice text</label></th>
-				<td><textarea id="lse-notice" class="large-text" rows="2" name="<?php echo $n; ?>[notice]" placeholder="<?php echo esc_attr( $tx['notice'] ); ?>"><?php echo esc_textarea( $s['notice'] ); ?></textarea>
+				<td><textarea id="lse-notice" class="large-text" rows="2" name="<?php echo esc_attr( $n ); ?>[notice]" placeholder="<?php echo esc_attr( $tx['notice'] ); ?>"><?php echo esc_textarea( $s['notice'] ); ?></textarea>
 				<p class="description">Leave empty to use the default text for the tracking level (shown in grey).</p></td></tr>
 			<tr><th scope="row">Button labels</th>
-				<td><label>Accept <input style="width:8rem" type="text" name="<?php echo $n; ?>[accept_label]" value="<?php echo esc_attr( $s['accept_label'] ); ?>"></label>&nbsp;
-				<label>Reject <input style="width:8rem" type="text" name="<?php echo $n; ?>[reject_label]" value="<?php echo esc_attr( $s['reject_label'] ); ?>"></label>&nbsp;
-				<label>Notice OK <input style="width:8rem" type="text" name="<?php echo $n; ?>[ok_label]" value="<?php echo esc_attr( $s['ok_label'] ); ?>"></label>
+				<td><label>Accept <input style="width:8rem" type="text" name="<?php echo esc_attr( $n ); ?>[accept_label]" value="<?php echo esc_attr( $s['accept_label'] ); ?>"></label>&nbsp;
+				<label>Reject <input style="width:8rem" type="text" name="<?php echo esc_attr( $n ); ?>[reject_label]" value="<?php echo esc_attr( $s['reject_label'] ); ?>"></label>&nbsp;
+				<label>Notice OK <input style="width:8rem" type="text" name="<?php echo esc_attr( $n ); ?>[ok_label]" value="<?php echo esc_attr( $s['ok_label'] ); ?>"></label>
 				<p class="description">Used in Analytics-only mode. Analytics + Advertising mode uses &ldquo;Accept all&rdquo;, &ldquo;Reject all&rdquo; and &ldquo;Manage preferences&rdquo;.</p></td></tr>
 			<tr><th scope="row"><label for="lse-url">Policy link</label></th>
-				<td><input id="lse-url" class="regular-text" type="text" name="<?php echo $n; ?>[policy_url]" value="<?php echo esc_attr( $raw_policy ); ?>" placeholder="<?php echo esc_attr( $s['policy_url'] ?: '/cookie-policy/' ); ?>">
-				<input style="width:10rem" type="text" name="<?php echo $n; ?>[policy_label]" value="<?php echo esc_attr( $s['policy_label'] ); ?>" aria-label="Policy link text">
+				<td><input id="lse-url" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[policy_url]" value="<?php echo esc_attr( $raw_policy ); ?>" placeholder="<?php echo esc_attr( $s['policy_url'] ?: '/cookie-policy/' ); ?>">
+				<input style="width:10rem" type="text" name="<?php echo esc_attr( $n ); ?>[policy_label]" value="<?php echo esc_attr( $s['policy_label'] ); ?>" aria-label="Policy link text">
 				<p class="description">Leave the URL empty to use the WordPress privacy policy page.</p></td></tr>
 			<tr><th scope="row">Position (desktop)</th>
-				<td><select name="<?php echo $n; ?>[position]">
+				<td><select name="<?php echo esc_attr( $n ); ?>[position]">
 					<option value="left" <?php selected( $s['position'], 'left' ); ?>>Bottom left</option>
 					<option value="right" <?php selected( $s['position'], 'right' ); ?>>Bottom right</option>
 					<option value="center" <?php selected( $s['position'], 'center' ); ?>>Bottom center</option>
@@ -387,7 +387,7 @@ function lse_render_cookies_tab() {
 		</table>
 		<?php submit_button(); ?>
 	</form>
-	<script>document.querySelectorAll('input[name="lse_consent[level]"]').forEach(function(r){r.addEventListener('change',function(){document.querySelector('.lse-ads-fields').style.display=this.value==='ads'?'':'none'})});</script>
+	<?php ob_start(); ?>document.querySelectorAll('input[name="lse_consent[level]"]').forEach(function(r){r.addEventListener('change',function(){document.querySelector('.lse-ads-fields').style.display=this.value==='ads'?'':'none'})});<?php wp_print_inline_script_tag( ob_get_clean() ); ?>
 	<p class="description" style="max-width:850px">Theme styling: override <code>--lse-bg</code>, <code>--lse-text</code>, <code>--lse-border</code>, <code>--lse-accent</code>, <code>--lse-accent-text</code>, <code>--lse-link</code>, <code>--lse-font</code>, <code>--lse-radius</code>.</p>
 	<?php
 }

@@ -103,22 +103,22 @@ function lse_render_login_branding() {
 		<?php settings_fields( 'lse_brand_group' ); ?>
 		<table class="form-table" role="presentation" style="max-width:900px">
 			<tr><th scope="row">Brand logo</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Replace the WordPress logo on the login page</label></td></tr>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Replace the WordPress logo on the login page</label></td></tr>
 			<tr><th scope="row">Logo image</th>
 				<td>
-					<input type="hidden" id="lse-brand-logo" name="<?php echo $n; ?>[logo]" value="<?php echo (int) $s['logo']; ?>">
+					<input type="hidden" id="lse-brand-logo" name="<?php echo esc_attr( $n ); ?>[logo]" value="<?php echo (int) $s['logo']; ?>">
 					<div id="lse-brand-preview" style="margin:0 0 .6rem;<?php echo $chosen ? '' : 'display:none;'; ?>"><img src="<?php echo esc_url( $chosen ); ?>" alt="" style="max-width:240px;max-height:90px;padding:8px;border:1px solid #dcdcde;border-radius:4px;background:#f0f0f1"></div>
 					<button type="button" class="button" id="lse-brand-pick">Choose image</button>
 					<button type="button" class="button-link" id="lse-brand-clear" style="margin-left:.5rem;<?php echo $chosen ? '' : 'display:none;'; ?>">Use the site logo instead</button>
 					<p class="description"><?php echo $site ? 'Leave empty to use your site logo (set in the Site Editor).' : 'No site logo is set, so choose an image here.'; ?> PNG or SVG with a transparent background works best.</p>
 				</td></tr>
 			<tr><th scope="row"><label for="lse-brand-w">Logo width</label></th>
-				<td><input id="lse-brand-w" class="small-text" type="number" min="40" max="320" name="<?php echo $n; ?>[width]" value="<?php echo (int) $s['width']; ?>"> px <span class="description">(max 320 — the width of the login box; height follows the image)</span></td></tr>
+				<td><input id="lse-brand-w" class="small-text" type="number" min="40" max="320" name="<?php echo esc_attr( $n ); ?>[width]" value="<?php echo (int) $s['width']; ?>"> px <span class="description">(max 320 — the width of the login box; height follows the image)</span></td></tr>
 			<tr><th scope="row"><label for="lse-brand-url">Logo link</label></th>
-				<td><input id="lse-brand-url" class="regular-text" type="text" name="<?php echo $n; ?>[url]" value="<?php echo esc_attr( $s['url'] ); ?>" placeholder="<?php echo esc_attr( home_url( '/' ) ); ?>">
+				<td><input id="lse-brand-url" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[url]" value="<?php echo esc_attr( $s['url'] ); ?>" placeholder="<?php echo esc_attr( home_url( '/' ) ); ?>">
 				<p class="description">Where the logo goes when clicked. Leave empty for your home page.</p></td></tr>
 			<tr><th scope="row"><label for="lse-brand-text">Link text</label></th>
-				<td><input id="lse-brand-text" class="regular-text" type="text" name="<?php echo $n; ?>[text]" value="<?php echo esc_attr( $s['text'] ); ?>" placeholder="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>">
+				<td><input id="lse-brand-text" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[text]" value="<?php echo esc_attr( $s['text'] ); ?>" placeholder="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>">
 				<p class="description">Read by screen readers (the logo itself is an image). Leave empty for your site name.</p></td></tr>
 			<?php if ( $preview && ! empty( $s['enabled'] ) ) : ?>
 			<tr><th scope="row">Preview</th>
@@ -128,7 +128,7 @@ function lse_render_login_branding() {
 		</table>
 		<?php submit_button( 'Save login logo' ); ?>
 	</form>
-	<script>
+	<?php ob_start(); ?>
 	(function(){
 		var pick=document.getElementById('lse-brand-pick'),clear=document.getElementById('lse-brand-clear'),input=document.getElementById('lse-brand-logo'),box=document.getElementById('lse-brand-preview'),frame;
 		if(!pick)return;
@@ -140,6 +140,6 @@ function lse_render_login_branding() {
 			frame.open();});
 		clear.addEventListener('click',function(e){e.preventDefault();input.value=0;box.style.display='none';clear.style.display='none';});
 	})();
-	</script>
+	<?php wp_print_inline_script_tag( ob_get_clean() ); ?>
 	<?php
 }

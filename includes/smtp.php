@@ -166,43 +166,43 @@ function lse_render_email_tab() {
 		<h2 class="title">Sender</h2>
 		<table class="form-table" role="presentation" style="max-width:900px">
 			<tr><th scope="row"><label for="lse-from">From email</label></th>
-				<td><input id="lse-from" class="regular-text" type="email" name="<?php echo $n; ?>[from_email]" value="<?php echo esc_attr( $s['from_email'] ); ?>" placeholder="noreply@<?php echo esc_attr( wp_parse_url( home_url(), PHP_URL_HOST ) ); ?>">
+				<td><input id="lse-from" class="regular-text" type="email" name="<?php echo esc_attr( $n ); ?>[from_email]" value="<?php echo esc_attr( $s['from_email'] ); ?>" placeholder="noreply@<?php echo esc_attr( wp_parse_url( home_url(), PHP_URL_HOST ) ); ?>">
 				<p class="description">Used instead of WordPress&rsquo;s default <code>wordpress@<?php echo esc_html( wp_parse_url( home_url(), PHP_URL_HOST ) ); ?></code>. With SMTP, use an address your SMTP account may send as.</p></td></tr>
 			<tr><th scope="row"><label for="lse-fromname">From name</label></th>
-				<td><input id="lse-fromname" class="regular-text" type="text" name="<?php echo $n; ?>[from_name]" value="<?php echo esc_attr( $s['from_name'] ); ?>"></td></tr>
+				<td><input id="lse-fromname" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[from_name]" value="<?php echo esc_attr( $s['from_name'] ); ?>"></td></tr>
 			<tr><th scope="row">Force sender</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[force_from]" value="1" <?php checked( $s['force_from'], 1 ); ?>> Use this sender for <strong>all</strong> emails, even when a form or plugin sets its own</label>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[force_from]" value="1" <?php checked( $s['force_from'], 1 ); ?>> Use this sender for <strong>all</strong> emails, even when a form or plugin sets its own</label>
 				<p class="description">Recommended with providers that reject other senders (Google Workspace, Microsoft 365).</p></td></tr>
 		</table>
 
 		<h2 class="title">SMTP server</h2>
 		<table class="form-table" role="presentation" style="max-width:900px">
 			<tr><th scope="row">Use SMTP</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Send email through the SMTP server below</label></td></tr>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[enabled]" value="1" <?php checked( $s['enabled'], 1 ); ?>> Send email through the SMTP server below</label></td></tr>
 			<tr><th scope="row"><label for="lse-host">SMTP host</label></th>
-				<td><input id="lse-host" class="regular-text" type="text" name="<?php echo $n; ?>[host]" value="<?php echo esc_attr( $s['host'] ); ?>" placeholder="smtp.example.com">
+				<td><input id="lse-host" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[host]" value="<?php echo esc_attr( $s['host'] ); ?>" placeholder="smtp.example.com">
 				<p class="description">Examples: <code>smtp.gmail.com</code>, <code>smtp.office365.com</code>, <code>smtp.hostinger.com</code>, <code>smtp.sendgrid.net</code>, <code>smtp.mailgun.org</code>.</p></td></tr>
 			<tr><th scope="row"><label for="lse-enc">Encryption</label></th>
-				<td><select id="lse-enc" name="<?php echo $n; ?>[encryption]">
+				<td><select id="lse-enc" name="<?php echo esc_attr( $n ); ?>[encryption]">
 					<option value="tls" <?php selected( $s['encryption'], 'tls' ); ?>>TLS / STARTTLS (port 587 — recommended)</option>
 					<option value="ssl" <?php selected( $s['encryption'], 'ssl' ); ?>>SSL (port 465)</option>
 					<option value="none" <?php selected( $s['encryption'], 'none' ); ?>>None (port 25 — not recommended)</option>
 				</select></td></tr>
 			<tr><th scope="row"><label for="lse-port">Port</label></th>
-				<td><input id="lse-port" class="small-text" type="number" min="1" max="65535" name="<?php echo $n; ?>[port]" value="<?php echo esc_attr( $s['port'] ); ?>"></td></tr>
+				<td><input id="lse-port" class="small-text" type="number" min="1" max="65535" name="<?php echo esc_attr( $n ); ?>[port]" value="<?php echo esc_attr( $s['port'] ); ?>"></td></tr>
 			<tr><th scope="row">Authentication</th>
-				<td><label><input type="checkbox" name="<?php echo $n; ?>[auth]" value="1" <?php checked( $s['auth'], 1 ); ?>> My server requires a username and password</label></td></tr>
+				<td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[auth]" value="1" <?php checked( $s['auth'], 1 ); ?>> My server requires a username and password</label></td></tr>
 			<tr><th scope="row"><label for="lse-user">Username</label></th>
-				<td><input id="lse-user" class="regular-text" type="text" name="<?php echo $n; ?>[username]" value="<?php echo esc_attr( $s['username'] ); ?>" autocomplete="off"></td></tr>
+				<td><input id="lse-user" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[username]" value="<?php echo esc_attr( $s['username'] ); ?>" autocomplete="off"></td></tr>
 			<tr><th scope="row"><label for="lse-pass">Password</label></th>
 				<td>
 				<?php if ( defined( 'LSE_SMTP_PASS' ) ) : ?>
 					<input id="lse-pass" class="regular-text" type="password" value="••••••••" disabled>
 					<p class="description">Set in <code>wp-config.php</code> (<code>LSE_SMTP_PASS</code>).</p>
 				<?php else : ?>
-					<input id="lse-pass" class="regular-text" type="password" name="<?php echo $n; ?>[password]" value="" autocomplete="new-password" placeholder="<?php echo $has_pass ? 'Saved — leave empty to keep' : ''; ?>">
+					<input id="lse-pass" class="regular-text" type="password" name="<?php echo esc_attr( $n ); ?>[password]" value="" autocomplete="new-password" placeholder="<?php echo $has_pass ? 'Saved — leave empty to keep' : ''; ?>">
 					<?php if ( $has_pass ) : ?>
-						<label style="margin-left:8px"><input type="checkbox" name="<?php echo $n; ?>[password_clear]" value="1"> Remove saved password</label>
+						<label style="margin-left:8px"><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[password_clear]" value="1"> Remove saved password</label>
 					<?php endif; ?>
 					<p class="description">Stored encrypted and never shown again. For Google Workspace or Microsoft 365 use an <em>app password</em>. Or define it in <code>wp-config.php</code>: <code>define( 'LSE_SMTP_PASS', '…' );</code></p>
 				<?php endif; ?>

@@ -116,11 +116,11 @@ add_action( 'admin_post_lse_404_action', function () {
 	if ( 'delete' === $do && ! empty( $_POST['ids'] ) ) {
 		$ids = array_filter( array_map( 'absint', (array) wp_unslash( $_POST['ids'] ) ) );
 		if ( $ids ) {
-			$n   = $wpdb->query( "DELETE FROM {$t} WHERE id IN (" . implode( ',', $ids ) . ')' ); // ints only
+			$n   = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( [ $t ], $ids ) ) );
 			$msg = sprintf( '%d entr%s deleted.', $n, 1 === (int) $n ? 'y' : 'ies' );
 		}
 	} elseif ( 'clear' === $do ) {
-		$wpdb->query( "TRUNCATE TABLE {$t}" );
+		$wpdb->query( $wpdb->prepare( 'TRUNCATE TABLE %i', $t ) );
 		$msg = 'The 404 log was cleared.';
 	}
 	set_transient( 'lse_404_msg_' . get_current_user_id(), $msg, 60 );
@@ -134,7 +134,7 @@ add_action( 'admin_post_lse_404_export', function () {
 	}
 	check_admin_referer( 'lse_404_export' );
 	global $wpdb;
-	$rows = $wpdb->get_results( 'SELECT url, hits, first_seen, last_seen, referrer, user_agent FROM ' . lse_404_table() . ' ORDER BY hits DESC, last_seen DESC', ARRAY_N );
+	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT url, hits, first_seen, last_seen, referrer, user_agent FROM %i ORDER BY hits DESC, last_seen DESC', lse_404_table() ), ARRAY_N );
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	header( 'Content-Disposition: attachment; filename="404-log-' . gmdate( 'Y-m-d' ) . '.csv"' );
@@ -146,7 +146,7 @@ add_action( 'admin_post_lse_404_export', function () {
 		}, $r );
 		fputcsv( $out, $r );
 	}
-	fclose( $out );
+	fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://output stream for the download, not a file.
 	exit;
 } );
 
@@ -170,11 +170,11 @@ function lse_render_404_tab() {
 	$pages   = max( 1, (int) ceil( $total / $per ) );
 	$base    = admin_url( 'admin.php?page=lse&tab=notfound' );
 	$link    = function ( $args ) use ( $base, $search, $orderby ) {
-		return esc_url( add_query_arg( array_merge( [ 's' => $search ?: null, 'orderby' => $orderby ], $args ), $base ) );
+		return add_query_arg( array_merge( [ 's' => $search ?: null, 'orderby' => $orderby ], $args ), $base );
 	};
 	$tz = wp_timezone();
 	$fmt = function ( $gmt ) use ( $tz ) {
-		return esc_html( wp_date( 'M j, Y g:i a', strtotime( $gmt . ' UTC' ), $tz ) );
+		return wp_date( 'M j, Y g:i a', strtotime( $gmt . ' UTC' ), $tz );
 	};
 	?>
 	<p style="max-width:850px">Pages visitors and crawlers asked for that don&rsquo;t exist. Fix broken links, or add redirects for frequently-hit old URLs. <?php echo $s['enabled'] ? '' : '<strong>Logging is currently off.</strong>'; ?></p>
@@ -184,8 +184,8 @@ function lse_render_404_tab() {
 		<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Search URLs" class="regular-text">
 		<?php submit_button( 'Search', 'secondary', '', false ); ?>
 		<span style="margin-left:auto"><?php echo esc_html( number_format_i18n( $total ) ); ?> URLs · <?php echo esc_html( number_format_i18n( $hits ) ); ?> hits ·
-			Sort: <a href="<?php echo $link( [ 'orderby' => 'last_seen', 'paged' => null ] ); ?>"<?php echo 'last_seen' === $orderby ? ' style="font-weight:600"' : ''; ?>>Latest</a> |
-			<a href="<?php echo $link( [ 'orderby' => 'hits', 'paged' => null ] ); ?>"<?php echo 'hits' === $orderby ? ' style="font-weight:600"' : ''; ?>>Most hits</a></span>
+			Sort: <a href="<?php echo esc_url( $link( [ 'orderby' => 'last_seen', 'paged' => null ] ) ); ?>"<?php echo 'last_seen' === $orderby ? ' style="font-weight:600"' : ''; ?>>Latest</a> |
+			<a href="<?php echo esc_url( $link( [ 'orderby' => 'hits', 'paged' => null ] ) ); ?>"<?php echo 'hits' === $orderby ? ' style="font-weight:600"' : ''; ?>>Most hits</a></span>
 	</form>
 
 	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -202,8 +202,8 @@ function lse_render_404_tab() {
 					<th scope="row" class="check-column" style="padding:9px 0 0 3px"><input class="lse-404-id" type="checkbox" name="ids[]" value="<?php echo (int) $r->id; ?>"></th>
 					<td style="word-break:break-all"><a href="<?php echo esc_url( home_url( $r->url ) ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( $r->url ); ?></a></td>
 					<td><strong><?php echo esc_html( number_format_i18n( $r->hits ) ); ?></strong></td>
-					<td><?php echo $fmt( $r->last_seen ); ?></td>
-					<td><?php echo $fmt( $r->first_seen ); ?></td>
+					<td><?php echo esc_html( $fmt( $r->last_seen ) ); ?></td>
+					<td><?php echo esc_html( $fmt( $r->first_seen ) ); ?></td>
 					<td style="word-break:break-all;font-size:12px;color:#50575e"><?php echo $r->referrer ? esc_html( $r->referrer ) . '<br>' : ''; ?><?php echo esc_html( $r->user_agent ); ?></td>
 					<td><a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=redirects&source=' . rawurlencode( strtok( $r->url, '?' ) ) ) ); ?>">Redirect</a></td>
 				</tr>
@@ -216,9 +216,9 @@ function lse_render_404_tab() {
 			<a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=lse_404_export' ), 'lse_404_export' ) ); ?>">Export CSV</a>
 			<?php if ( $pages > 1 ) : ?>
 				<span style="margin-left:auto">
-					<?php if ( $paged > 1 ) : ?><a class="button" href="<?php echo $link( [ 'paged' => $paged - 1 ] ); ?>">‹ Prev</a><?php endif; ?>
+					<?php if ( $paged > 1 ) : ?><a class="button" href="<?php echo esc_url( $link( [ 'paged' => $paged - 1 ] ) ); ?>">‹ Prev</a><?php endif; ?>
 					Page <?php echo (int) $paged; ?> of <?php echo (int) $pages; ?>
-					<?php if ( $paged < $pages ) : ?><a class="button" href="<?php echo $link( [ 'paged' => $paged + 1 ] ); ?>">Next ›</a><?php endif; ?>
+					<?php if ( $paged < $pages ) : ?><a class="button" href="<?php echo esc_url( $link( [ 'paged' => $paged + 1 ] ) ); ?>">Next ›</a><?php endif; ?>
 				</span>
 			<?php endif; ?>
 		</div>

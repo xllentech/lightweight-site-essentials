@@ -3,9 +3,10 @@
  * Contact form: [lse_contact_form]
  *
  * - Configurable fields (show/hide, required, label, placeholder, width, order, topic options).
- * - Designs: d1 "Rounded" (originally VerifiableLetter), d2 "XllenTech Corporate" (from the xllentech-corporate theme;
- *   follows the theme's colour presets, incl. light/dark mode). Colours via CSS variables (--lse-cf-*), so themes can match.
- * - Per-instance design: [lse_contact_form design="d2"] or design="xllentech-corporate" (default: the saved setting).
+ * - Designs: Design 1 (d1, rounded) and Design 2 (d2, follows the block theme's colour presets, incl. light/dark mode).
+ *   Colours via CSS variables (--lse-cf-*), so themes can match.
+ * - Per-instance design: [lse_contact_form design="d1"] or design="d2" (default: the saved setting).
+ *   Older aliases ("rounded", "xllentech-corporate") still work so existing pages keep their design.
  * - Spam protection, no CAPTCHA needed: 1 honeypot, 2 signed timestamp (page-cache safe), 3 per-IP rate limit
  *   (real visitor IP behind Cloudflare), 4 input checks + length limits, 5 optional Cloudflare Turnstile.
  * - Every valid message is saved to the Enquiries inbox before it is emailed (see enquiries.php).
@@ -100,12 +101,13 @@ function lse_cf_active_fields( $s = null ) {
 /** Designs: key => [ label, description ]. */
 function lse_cf_designs() {
 	return [
-		'd1' => [ 'Design 1 — Rounded', 'Soft tinted fields, rounded corners, labels with “(required)/(optional)”, pill button. (VerifiableLetter)', 'rounded' ],
-		'd2' => [ 'Design 2 — XllenTech Corporate', 'Monospace uppercase labels with * for required, crisp bordered fields, accent focus ring and the theme’s own button. Uses the theme’s colour presets, so it follows light/dark mode. (xllentech-corporate)', 'xllentech-corporate' ],
+		// [ label, description, legacy alias still accepted in the shortcode ].
+		'd1' => [ 'Design 1', 'Soft tinted fields, rounded corners, labels with “(required)/(optional)”, pill button.', 'rounded' ],
+		'd2' => [ 'Design 2', 'Monospace uppercase labels with * for required, crisp bordered fields, accent focus ring and the theme’s own button. Uses the theme’s colour presets, so it follows light/dark mode.', 'xllentech-corporate' ],
 	];
 }
 
-/** Resolve a design key or alias (e.g. "xllentech-corporate") to a design key, falling back to $fallback. */
+/** Resolve a design key ("d1", "d2") or a legacy alias to a design key, falling back to $fallback. */
 function lse_cf_resolve_design( $want, $fallback = 'd1' ) {
 	$want = sanitize_key( (string) $want );
 	foreach ( lse_cf_designs() as $k => $d ) {
@@ -188,7 +190,8 @@ function lse_cf_turnstile_verify( $token, $ip ) {
 	if ( '' === $token ) {
 		return 'missing-input-response';
 	}
-	$r = wp_remote_post( 'https://challenges.cloudflare.com/turnstile/v0/siteverify', [
+	// Server-side check of the visitor's Turnstile token (Cloudflare's siteverify API; see "External services" in readme.txt).
+	$r = wp_remote_post( 'https://challenges.cloudflare.com/turnstile/v0/siteverify', [ // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- API call, not offloaded content.
 		'timeout' => 8,
 		'body'    => [ 'secret' => lse_decrypt( lse_cf_settings()['ts_secret'] ), 'response' => $token, 'remoteip' => $ip ],
 	] );
@@ -265,7 +268,7 @@ function lse_cf_turnstile_explain( $codes ) {
 		'timeout-or-duplicate'   => 'The token expired (older than 5 minutes) or was already used, e.g. the form was submitted twice or left open too long. Occasional cases are normal.',
 		'bad-request'            => 'Cloudflare could not read the verification request.',
 		'internal-error'         => 'Temporary error at Cloudflare. Occasional cases are normal.',
-		'network-error'          => 'This server could not reach challenges.cloudflare.com (firewall, DNS or outbound connections blocked).',
+		'network-error'          => 'This server could not reach Cloudflare’s Turnstile verification service (firewall, DNS or outbound connections blocked).',
 		'unknown'                => 'Cloudflare answered without an error code.',
 	];
 	$out = [];
@@ -296,7 +299,7 @@ function lse_cf_css( $design ) {
 		. '.lse-cf.is-d1 button{display:inline-flex;align-items:center;gap:.6rem;border:0;border-radius:999px;padding:1rem 1.9rem;font-family:var(--lse-cf-label-font,inherit);font-weight:600;font-size:1rem;background:var(--_btn);color:#fff;cursor:pointer;box-shadow:0 12px 26px -12px var(--_sh);transition:transform .2s,box-shadow .2s}'
 		. '.lse-cf.is-d1 button:after{content:"";width:1.05em;height:1.05em;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23000\' stroke-width=\'2.2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12l16-8-6 16-3-7z\'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23000\' stroke-width=\'2.2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12l16-8-6 16-3-7z\'/%3E%3C/svg%3E") center/contain no-repeat}'
 		. '.lse-cf.is-d1 button:hover{transform:translateY(-2px);box-shadow:0 16px 30px -12px var(--_sh)}';
-	// d2: XllenTech Corporate. Falls back to the block theme's presets (--wp--preset--*), then to fixed colours.
+	// d2: Design 2. Falls back to the block theme's presets (--wp--preset--*), then to fixed colours.
 	$d2 = '.lse-cf.is-d2{gap:1rem 1.25rem;--_bg:var(--lse-cf-field-bg,var(--wp--preset--color--base,#fff));--_bd:var(--lse-cf-border,var(--wp--preset--color--line,#dfe4eb));--_ac:var(--lse-cf-accent,var(--wp--preset--color--accent,#3f6d00));--_lb:var(--lse-cf-label,var(--wp--preset--color--muted,#5b6678));--_tx:var(--lse-cf-text,var(--wp--preset--color--contrast,inherit));--_fb:var(--lse-cf-focus-bg,var(--_bg));--_lf:var(--lse-cf-label-font,var(--wp--preset--font-family--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace))}'
 		. '.lse-cf.is-d2 label{font-family:var(--_lf);font-size:.8125rem;font-weight:400;letter-spacing:.06em;text-transform:uppercase;color:var(--_lb)}'
 		. '.lse-cf.is-d2 .is-req>label:after{content:" *";color:var(--_ac)}'
@@ -337,7 +340,8 @@ function lse_contact_form_shortcode( $atts = [] ) {
 	$status = isset( $_GET['lse_contact'] ) ? sanitize_key( wp_unslash( $_GET['lse_contact'] ) ) : '';
 	$types  = lse_cf_field_types();
 	if ( lse_cf_turnstile_active( $s ) ) {
-		wp_enqueue_script( 'cf-turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', [], null, [ 'in_footer' => true, 'strategy' => 'defer' ] );
+		// Cloudflare requires api.js to be loaded from its own servers (it may not be bundled or self-hosted).
+		wp_enqueue_script( 'cf-turnstile', 'https://challenges.cloudflare.com/turnstile/v0/api.js', [], null, [ 'in_footer' => true, 'strategy' => 'defer' ] ); // phpcs:ignore PluginCheck.CodeAnalysis.EnqueuedResourceOffloading.OffloadedContent, WordPress.WP.EnqueuedResourceParameters.MissingVersion -- third-party service script, versioned by Cloudflare.
 	}
 	$msgs = [
 		'sent'    => [ 'success', $s['success_message'] ],
@@ -350,7 +354,7 @@ function lse_contact_form_shortcode( $atts = [] ) {
 	ob_start();
 	if ( empty( $css_done[ $design ] ) ) {
 		$css_done[ $design ] = true;
-		printf( '<style id="lse-cf-css-%s">%s</style>', esc_attr( $design ), lse_cf_css( $design ) ); // static CSS
+		printf( '<style id="lse-cf-css-%s">%s</style>', esc_attr( $design ), wp_strip_all_tags( lse_cf_css( $design ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static CSS built from constants, no user input.
 	}
 	?>
 	<form class="lse-cf is-<?php echo esc_attr( $design ); ?>" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="lse-contact">
@@ -372,10 +376,10 @@ function lse_contact_form_shortcode( $atts = [] ) {
 			$cls  = 'lse-f lse-f-' . $key . ( 'full' === $f['width'] || in_array( $type, [ 'textarea', 'checkbox' ], true ) ? ' is-full' : '' ) . ( ! empty( $f['req'] ) ? ' is-req' : '' );
 			if ( 'checkbox' === $type ) :
 				?>
-				<p class="<?php echo esc_attr( $cls ); ?> lse-f-check"><input id="<?php echo esc_attr( $id ); ?>" type="checkbox" name="<?php echo esc_attr( $nm ); ?>" value="1"<?php echo $req; ?>><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $f['label'] ); ?></label></p>
+				<p class="<?php echo esc_attr( $cls ); ?> lse-f-check"><input id="<?php echo esc_attr( $id ); ?>" type="checkbox" name="<?php echo esc_attr( $nm ); ?>" value="1"<?php echo esc_attr( $req ); ?>><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $f['label'] ); ?></label></p>
 			<?php elseif ( 'select' === $type ) : ?>
 				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label>
-					<select id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>"<?php echo $req; ?>>
+					<select id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>"<?php echo esc_attr( $req ); ?>>
 						<option value=""><?php echo esc_html( $f['ph'] ?: '—' ); ?></option>
 						<?php
 						$opts = array_filter( array_map( 'trim', preg_split( '/\R/', (string) ( $f['options'] ?? '' ) ) ) );
@@ -388,16 +392,16 @@ function lse_contact_form_shortcode( $atts = [] ) {
 						<?php endforeach; ?>
 					</select></p>
 			<?php elseif ( 'textarea' === $type ) : ?>
-				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><textarea id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo $max; ?>"<?php echo $req; ?>></textarea></p>
+				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><textarea id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo (int) $max; ?>"<?php echo esc_attr( $req ); ?>></textarea></p>
 			<?php else : ?>
-				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><input id="<?php echo esc_attr( $id ); ?>" type="<?php echo esc_attr( $type ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo $max; ?>"<?php echo isset( $auto[ $key ] ) ? ' autocomplete="' . esc_attr( $auto[ $key ] ) . '"' : ''; ?><?php echo $req; ?>></p>
+				<p class="<?php echo esc_attr( $cls ); ?>"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( lse_cf_label( $key, $f, $design ) ); ?></label><input id="<?php echo esc_attr( $id ); ?>" type="<?php echo esc_attr( $type ); ?>" name="<?php echo esc_attr( $nm ); ?>" placeholder="<?php echo esc_attr( $f['ph'] ); ?>" maxlength="<?php echo (int) $max; ?>"<?php echo isset( $auto[ $key ] ) ? ' autocomplete="' . esc_attr( $auto[ $key ] ) . '"' : ''; ?><?php echo esc_attr( $req ); ?>></p>
 			<?php
 			endif;
 		endforeach;
 		if ( lse_cf_turnstile_active( $s ) ) :
 			?>
 			<div class="lse-ts"><div class="cf-turnstile" id="lse-turnstile" data-sitekey="<?php echo esc_attr( $s['ts_site'] ); ?>" data-size="flexible" data-action="contact"></div></div>
-			<script>(function(){var t=document.documentElement.getAttribute('data-theme');document.getElementById('lse-turnstile').setAttribute('data-theme',t==='dark'||t==='light'?t:'auto');})();</script>
+			<?php ob_start(); ?>(function(){var t=document.documentElement.getAttribute('data-theme');document.getElementById('lse-turnstile').setAttribute('data-theme',t==='dark'||t==='light'?t:'auto');})();<?php wp_print_inline_script_tag( ob_get_clean() ); ?>
 		<?php endif; ?>
 		<div class="lse-actions"><?php if ( 'd2' === $design ) : ?><div class="wp-block-button"><button type="submit" class="wp-block-button__link wp-element-button"><?php echo esc_html( $s['button'] ); ?></button></div><?php else : ?><button type="submit"><?php echo esc_html( $s['button'] ); ?></button><?php endif; ?><?php if ( '' !== $s['note'] ) : ?><p class="lse-note"><?php echo esc_html( $s['note'] ); ?></p><?php endif; ?></div>
 	</form>
@@ -618,14 +622,14 @@ function lse_render_contact_tab() {
 	}
 	$types = lse_cf_field_types();
 	?>
-	<p style="max-width:900px">Add the form to any page with the shortcode <code>[lse_contact_form]</code> (in a Shortcode block). To use a specific design on one page, add it to the shortcode, e.g. <code>[lse_contact_form design="xllentech-corporate"]</code> (Design 2) or <code>design="rounded"</code> (Design 1); otherwise the design chosen below is used. Links can pre-select the Topic with <code>?topic=</code>. Every message is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a> and emailed to the addresses below; replies go straight to the visitor (<em>Reply-To</em>, see <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email#lse-reply-to' ) ); ?>">Form replies</a>). Delivery (SMTP) is set on the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email' ) ); ?>">Email / SMTP</a> tab.</p>
+	<p style="max-width:900px">Add the form to any page with the shortcode <code>[lse_contact_form]</code> (in a Shortcode block). To use a specific design on one page, add it to the shortcode, e.g. <code>[lse_contact_form design="d1"]</code> (Design 1) or <code>design="d2"</code> (Design 2); otherwise the design chosen below is used. Links can pre-select the Topic with <code>?topic=</code>. Every message is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a> and emailed to the addresses below; replies go straight to the visitor (<em>Reply-To</em>, see <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email#lse-reply-to' ) ); ?>">Form replies</a>). Delivery (SMTP) is set on the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email' ) ); ?>">Email / SMTP</a> tab.</p>
 	<form method="post" action="<?php echo esc_url( admin_url( 'options.php' ) ); ?>">
 		<?php settings_fields( 'lse_contact_group' ); ?>
 		<h2 class="title">Design</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
 			<tr><th scope="row">Form design</th><td><fieldset>
 				<?php foreach ( lse_cf_designs() as $k => $dsg ) : ?>
-					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo $n; ?>[design]" value="<?php echo esc_attr( $k ); ?>" <?php checked( $s['design'], $k ); ?>> <strong><?php echo esc_html( $dsg[0] ); ?></strong> — <?php echo esc_html( $dsg[1] ); ?></label>
+					<label style="display:block;margin-bottom:.4rem"><input type="radio" name="<?php echo esc_attr( $n ); ?>[design]" value="<?php echo esc_attr( $k ); ?>" <?php checked( $s['design'], $k ); ?>> <strong><?php echo esc_html( $dsg[0] ); ?></strong> — <?php echo esc_html( $dsg[1] ); ?></label>
 				<?php endforeach; ?>
 				<p class="description">Colours can be matched to your theme with CSS variables: <code>--lse-cf-accent</code>, <code>--lse-cf-button</code>, <code>--lse-cf-field-bg</code>, <code>--lse-cf-border</code>, <code>--lse-cf-label</code>, <code>--lse-cf-text</code>, <code>--lse-cf-focus-bg</code>, <code>--lse-cf-label-font</code>. <code>--lse-cf-scroll-offset</code> keeps the confirmation message clear of a sticky header after sending (default 7.5rem).</p>
 			</fieldset></td></tr>
@@ -651,37 +655,38 @@ function lse_render_contact_tab() {
 		</table>
 		<p class="description">Email is always shown and required. Lower order numbers come first; two “Half” fields in a row sit side by side. The Topic field is a dropdown — list its options one per line.</p>
 		<table class="form-table" role="presentation" style="max-width:960px">
-			<tr><th scope="row"><label for="lse-cf-btn">Button text</label></th><td><input id="lse-cf-btn" class="regular-text" type="text" name="<?php echo $n; ?>[button]" value="<?php echo esc_attr( $s['button'] ); ?>"></td></tr>
-			<tr><th scope="row"><label for="lse-cf-note">Note next to the button</label></th><td><input id="lse-cf-note" class="large-text" type="text" name="<?php echo $n; ?>[note]" value="<?php echo esc_attr( $s['note'] ); ?>" placeholder="e.g. We’ll only use your details to respond to your enquiry."><p class="description">Optional.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-btn">Button text</label></th><td><input id="lse-cf-btn" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[button]" value="<?php echo esc_attr( $s['button'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-note">Note next to the button</label></th><td><input id="lse-cf-note" class="large-text" type="text" name="<?php echo esc_attr( $n ); ?>[note]" value="<?php echo esc_attr( $s['note'] ); ?>" placeholder="e.g. We’ll only use your details to respond to your enquiry."><p class="description">Optional.</p></td></tr>
 		</table>
 
 		<h2 class="title">Email</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
-			<tr><th scope="row"><label for="lse-cf-to">Send messages to</label></th><td><input id="lse-cf-to" class="regular-text" type="text" name="<?php echo $n; ?>[recipients]" value="<?php echo esc_attr( $s['recipients'] ); ?>"><p class="description">One or more addresses, separated by commas.</p></td></tr>
-			<tr><th scope="row"><label for="lse-cf-bcc">BCC</label></th><td><input id="lse-cf-bcc" class="regular-text" type="text" name="<?php echo $n; ?>[bcc]" value="<?php echo esc_attr( $s['bcc'] ); ?>"><p class="description">Optional hidden copies.</p></td></tr>
-			<tr><th scope="row"><label for="lse-cf-fn">From name</label></th><td><input id="lse-cf-fn" class="regular-text" type="text" name="<?php echo $n; ?>[from_name]" value="<?php echo esc_attr( $s['from_name'] ); ?>"></td></tr>
-			<tr><th scope="row"><label for="lse-cf-fe">From email</label></th><td><input id="lse-cf-fe" class="regular-text" type="email" name="<?php echo $n; ?>[from_email]" value="<?php echo esc_attr( $s['from_email'] ); ?>" placeholder="noreply@<?php echo esc_attr( preg_replace( '/^(www|new|staging)\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ); ?>"><p class="description">Optional. Leave empty to use the sender from the Email / SMTP tab (recommended).</p></td></tr>
-			<tr><th scope="row"><label for="lse-cf-sp">Subject prefix</label></th><td><input id="lse-cf-sp" class="regular-text" type="text" name="<?php echo $n; ?>[subject_prefix]" value="<?php echo esc_attr( $s['subject_prefix'] ); ?>"></td></tr>
-			<tr><th scope="row"><label for="lse-cf-ok">Success message</label></th><td><input id="lse-cf-ok" class="large-text" type="text" name="<?php echo $n; ?>[success_message]" value="<?php echo esc_attr( $s['success_message'] ); ?>"></td></tr>
-			<tr><th scope="row">Auto-reply</th><td><label><input type="checkbox" name="<?php echo $n; ?>[autoreply]" value="1" <?php checked( $s['autoreply'], 1 ); ?>> Send the visitor a confirmation email</label></td></tr>
-			<tr><th scope="row"><label for="lse-cf-as">Auto-reply subject</label></th><td><input id="lse-cf-as" class="regular-text" type="text" name="<?php echo $n; ?>[autoreply_subject]" value="<?php echo esc_attr( $s['autoreply_subject'] ); ?>"></td></tr>
-			<tr><th scope="row"><label for="lse-cf-ab">Auto-reply message</label></th><td><textarea id="lse-cf-ab" class="large-text" rows="6" name="<?php echo $n; ?>[autoreply_body]"><?php echo esc_textarea( $s['autoreply_body'] ); ?></textarea><p class="description">Placeholders: <code>{name}</code>, <code>{company}</code>, <code>{email}</code>, <code>{subject}</code>, <code>{topic}</code>.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-to">Send messages to</label></th><td><input id="lse-cf-to" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[recipients]" value="<?php echo esc_attr( $s['recipients'] ); ?>"><p class="description">One or more addresses, separated by commas.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-bcc">BCC</label></th><td><input id="lse-cf-bcc" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[bcc]" value="<?php echo esc_attr( $s['bcc'] ); ?>"><p class="description">Optional hidden copies.</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-fn">From name</label></th><td><input id="lse-cf-fn" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[from_name]" value="<?php echo esc_attr( $s['from_name'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-fe">From email</label></th><td><input id="lse-cf-fe" class="regular-text" type="email" name="<?php echo esc_attr( $n ); ?>[from_email]" value="<?php echo esc_attr( $s['from_email'] ); ?>" placeholder="noreply@<?php echo esc_attr( preg_replace( '/^(www|new|staging)\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ); ?>"><p class="description">Optional. Leave empty to use the sender from the Email / SMTP tab (recommended).</p></td></tr>
+			<tr><th scope="row"><label for="lse-cf-sp">Subject prefix</label></th><td><input id="lse-cf-sp" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[subject_prefix]" value="<?php echo esc_attr( $s['subject_prefix'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-ok">Success message</label></th><td><input id="lse-cf-ok" class="large-text" type="text" name="<?php echo esc_attr( $n ); ?>[success_message]" value="<?php echo esc_attr( $s['success_message'] ); ?>"></td></tr>
+			<tr><th scope="row">Auto-reply</th><td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[autoreply]" value="1" <?php checked( $s['autoreply'], 1 ); ?>> Send the visitor a confirmation email</label></td></tr>
+			<tr><th scope="row"><label for="lse-cf-as">Auto-reply subject</label></th><td><input id="lse-cf-as" class="regular-text" type="text" name="<?php echo esc_attr( $n ); ?>[autoreply_subject]" value="<?php echo esc_attr( $s['autoreply_subject'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-ab">Auto-reply message</label></th><td><textarea id="lse-cf-ab" class="large-text" rows="6" name="<?php echo esc_attr( $n ); ?>[autoreply_body]"><?php echo esc_textarea( $s['autoreply_body'] ); ?></textarea><p class="description">Placeholders: <code>{name}</code>, <code>{company}</code>, <code>{email}</code>, <code>{subject}</code>, <code>{topic}</code>.</p></td></tr>
 		</table>
 
 		<h2 class="title">Spam protection</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
-			<tr><th scope="row"><label for="lse-cf-rate">Rate limit</label></th><td><input id="lse-cf-rate" class="small-text" type="number" min="1" max="100" name="<?php echo $n; ?>[rate]" value="<?php echo (int) $s['rate']; ?>"> messages per visitor per 10 minutes</td></tr>
-			<tr><th scope="row">Cloudflare Turnstile</th><td><label><input type="checkbox" name="<?php echo $n; ?>[turnstile]" value="1" <?php checked( $s['turnstile'], 1 ); ?>> Require the Turnstile check (optional extra layer)</label>
+			<tr><th scope="row"><label for="lse-cf-rate">Rate limit</label></th><td><input id="lse-cf-rate" class="small-text" type="number" min="1" max="100" name="<?php echo esc_attr( $n ); ?>[rate]" value="<?php echo (int) $s['rate']; ?>"> messages per visitor per 10 minutes</td></tr>
+			<tr><th scope="row">Cloudflare Turnstile</th><td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[turnstile]" value="1" <?php checked( $s['turnstile'], 1 ); ?>> Require the Turnstile check (optional extra layer)</label>
+				<?php // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- a link to the Cloudflare dashboard, not loaded content. ?>
 				<p class="description">Create a free widget at <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank" rel="noopener">Cloudflare → Turnstile</a> and add your domain(s) as allowed hostnames. Status: <strong><?php echo lse_cf_turnstile_active( $s ) ? 'active' : 'off'; ?></strong>.</p></td></tr>
-			<tr><th scope="row"><label for="lse-cf-tss">Site key</label></th><td><input id="lse-cf-tss" class="regular-text code" type="text" name="<?php echo $n; ?>[ts_site]" value="<?php echo esc_attr( $s['ts_site'] ); ?>"></td></tr>
-			<tr><th scope="row"><label for="lse-cf-tsk">Secret key</label></th><td><input id="lse-cf-tsk" class="regular-text code" type="password" name="<?php echo $n; ?>[ts_secret]" value="" autocomplete="new-password" placeholder="<?php echo '' !== $s['ts_secret'] ? 'Saved — leave empty to keep' : ''; ?>">
-				<?php if ( '' !== $s['ts_secret'] ) : ?><label style="margin-left:8px"><input type="checkbox" name="<?php echo $n; ?>[ts_secret_clear]" value="1"> Remove saved key</label><?php endif; ?>
+			<tr><th scope="row"><label for="lse-cf-tss">Site key</label></th><td><input id="lse-cf-tss" class="regular-text code" type="text" name="<?php echo esc_attr( $n ); ?>[ts_site]" value="<?php echo esc_attr( $s['ts_site'] ); ?>"></td></tr>
+			<tr><th scope="row"><label for="lse-cf-tsk">Secret key</label></th><td><input id="lse-cf-tsk" class="regular-text code" type="password" name="<?php echo esc_attr( $n ); ?>[ts_secret]" value="" autocomplete="new-password" placeholder="<?php echo '' !== $s['ts_secret'] ? 'Saved — leave empty to keep' : ''; ?>">
+				<?php if ( '' !== $s['ts_secret'] ) : ?><label style="margin-left:8px"><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[ts_secret_clear]" value="1"> Remove saved key</label><?php endif; ?>
 				<p class="description">Stored encrypted and never shown again.</p></td></tr>
 		</table>
 
 		<h2 class="title">Enquiries inbox</h2>
 		<table class="form-table" role="presentation" style="max-width:960px">
-			<tr><th scope="row"><label for="lse-cf-keep">Keep enquiries</label></th><td><input id="lse-cf-keep" class="small-text" type="number" min="0" max="3650" name="<?php echo $n; ?>[keep_days]" value="<?php echo (int) $s['keep_days']; ?>"> days &nbsp;<span class="description">0 = keep until you delete them</span></td></tr>
+			<tr><th scope="row"><label for="lse-cf-keep">Keep enquiries</label></th><td><input id="lse-cf-keep" class="small-text" type="number" min="0" max="3650" name="<?php echo esc_attr( $n ); ?>[keep_days]" value="<?php echo (int) $s['keep_days']; ?>"> days &nbsp;<span class="description">0 = keep until you delete them</span></td></tr>
 		</table>
 		<?php submit_button( 'Save contact form settings' ); ?>
 	</form>
@@ -784,7 +789,7 @@ function lse_render_spam_tab() {
 	<div class="card">
 		<h2>Technical reference</h2>
 		<table class="lse-ref"><tbody>
-			<tr><th>Form</th><td>Shortcode <code>[lse_contact_form]</code> (optional <code>design="d1|d2|rounded|xllentech-corporate"</code>) &rarr; <code>lse_contact_form_shortcode()</code>; filter <code>lse_cf_selected_topic</code> pre-selects the Topic</td></tr>
+			<tr><th>Form</th><td>Shortcode <code>[lse_contact_form]</code> (optional <code>design="d1|d2"</code>) &rarr; <code>lse_contact_form_shortcode()</code>; filter <code>lse_cf_selected_topic</code> pre-selects the Topic</td></tr>
 			<tr><th>Form handler</th><td><code>includes/contact.php</code> &rarr; <code>lse_contact_handle()</code> (via <code>admin-post.php?action=lse_contact</code>)</td></tr>
 			<tr><th>Limits</th><td>min <code>3</code> s, max page age <code>3</code> days, rate <code><?php echo (int) $s['rate']; ?></code> per <code>10</code> min per IP; field lengths in <code>lse_cf_limits()</code></td></tr>
 			<tr><th>Honeypot field</th><td><code>lse_website</code></td></tr>

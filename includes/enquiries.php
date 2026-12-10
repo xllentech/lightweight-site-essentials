@@ -298,7 +298,7 @@ function lse_enquiry_box( $post ) {
 		$label = 'consent' === $k ? 'OK with emails' : ( $row['label'] ?? $k );
 		$v     = (string) ( $row['value'] ?? '' );
 		$html  = 'email' === $k && $v ? '<a href="mailto:' . esc_attr( $v ) . '">' . esc_html( $v ) . '</a>' : esc_html( '' !== $v ? $v : '—' );
-		echo '<tr><th style="width:170px">' . esc_html( $label ) . '</th><td>' . $html . '</td></tr>';
+		echo '<tr><th style="width:170px">' . esc_html( $label ) . '</th><td>' . wp_kses( $html, [ 'a' => [ 'href' => [] ] ] ) . '</td></tr>';
 	}
 	$page = get_post_meta( $post->ID, '_lse_page', true );
 	echo '<tr><th>Form</th><td>' . esc_html( lse_enquiry_form( $post->ID ) ) . '</td></tr>';
@@ -411,23 +411,23 @@ add_action( 'admin_post_lse_enquiries_export', function () {
 			header( 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' );
 			header( 'Content-Disposition: attachment; filename="' . $name . '.xlsx"' );
 			header( 'Content-Length: ' . filesize( $file ) );
-			readfile( $file );
-			@unlink( $file );
+			readfile( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- streams the temporary export file to the browser.
+			wp_delete_file( $file );
 			exit;
 		}
 	}
 	nocache_headers();
 	header( 'Content-Type: text/csv; charset=utf-8' );
 	header( 'Content-Disposition: attachment; filename="' . $name . '.csv"' );
+	echo "\xEF\xBB\xBF"; // UTF-8 BOM so Excel reads the CSV as UTF-8.
 	$out = fopen( 'php://output', 'w' );
-	fwrite( $out, "\xEF\xBB\xBF" );
 	fputcsv( $out, $head );
 	foreach ( $rows as $row ) {
 		fputcsv( $out, array_map( function ( $v ) {
 			return preg_match( '/^[=+\-@\t\r]/', $v ) ? "'" . $v : $v;
 		}, $row ) );
 	}
-	fclose( $out );
+	fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://output stream for the download, not a file.
 	exit;
 } );
 
