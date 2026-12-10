@@ -3,7 +3,7 @@
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
-foreach ( [ 'lse_smtp', 'lse_consent', 'lse_login', 'lse_404', 'lse_revisions', 'lse_db_version', 'lse_login_changed', 'lse_redirect_map', 'lse_contact', 'lse_contact_stats', 'lse_login_brand' ] as $opt ) {
+foreach ( [ 'lse_smtp', 'lse_consent', 'lse_login', 'lse_404', 'lse_revisions', 'lse_db_version', 'lse_login_changed', 'lse_redirect_map', 'lse_contact', 'lse_contact_stats', 'lse_login_brand', 'lse_reply_to' ] as $opt ) {
 	delete_option( $opt );
 }
 global $wpdb;

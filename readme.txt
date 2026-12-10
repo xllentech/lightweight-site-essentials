@@ -4,7 +4,7 @@ Tags: contact form, smtp, cookie consent, hide login, redirect
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -80,6 +80,19 @@ In the browser, from Cloudflare's `/cdn-cgi/trace` endpoint on your own domain, 
 No. Check the privacy requirements that apply to your business with a qualified adviser.
 
 == Changelog ==
+
+= 1.6.2 =
+* Fix: the reply name showed with escaped quotes in the To line when replying to a form email ("\"Jane\"" <…>). Reply-To is now Jane <jane@example.com>; commas and semicolons in names are removed so the header can't be split.
+
+= 1.6.1 =
+* New: the Spam protection tab shows the last failed Turnstile check — Cloudflare's error code, when it happened, a plain-English explanation (e.g. site key and secret key from different widgets), and when checks passed again. "Reset counters" clears it.
+
+= 1.6.0 =
+* New: Reply-To on every form email is the email the visitor entered, so "Reply" answers them directly. Forms with more than one email field (e.g. Parent 1 / Parent 2) get a per-form choice of which one replies go to, under Email / SMTP → Form replies. If the chosen field was left empty, the form's other email is used.
+* New for developers: `lse_reply_to_forms` filter to list a form's email fields, `lse_reply_to_address( $form_id, $fields, $emails )` to build the header, and the `lse_reply_to_address` filter.
+
+= 1.5.2 =
+* Export: built-in columns (Name, Email, Phone…) use the label the form stored when every exported entry agrees, so theme forms export with their own headers (e.g. "Parent 1 full name").
 
 = 1.5.1 =
 * Fix: the browser tab title showed "Contact Form" on every settings section; it now shows the open section's name.

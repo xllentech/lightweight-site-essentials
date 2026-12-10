@@ -221,4 +221,5 @@ function lse_render_email_tab() {
 		<p class="description">Uses the <strong>saved</strong> settings. Save first if you changed anything.</p>
 	</form>
 	<?php
+	lse_render_reply_to_section();
 }

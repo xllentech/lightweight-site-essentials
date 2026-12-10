@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Lightweight Site Essentials
  * Description:       Contact form with spam protection and an enquiries inbox, SMTP email, region-aware cookie consent with Google Analytics, a custom (hidden) login URL with your logo on the login page, redirects, a 404 error log and post revision cleanup — in one small, fast plugin.
- * Version:           1.5.1
+ * Version:           1.6.2
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            XllenTech
@@ -15,13 +15,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LSE_VERSION', '1.5.1' );
+define( 'LSE_VERSION', '1.6.2' );
 define( 'LSE_DB_VERSION', '3' );
 define( 'LSE_FILE', __FILE__ );
 define( 'LSE_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once LSE_DIR . 'includes/crypto.php';
 require_once LSE_DIR . 'includes/smtp.php';
+require_once LSE_DIR . 'includes/reply-to.php';
 require_once LSE_DIR . 'includes/consent.php';
 require_once LSE_DIR . 'includes/login.php';
 require_once LSE_DIR . 'includes/branding.php';

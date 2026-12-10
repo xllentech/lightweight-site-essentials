@@ -369,6 +369,22 @@ add_action( 'admin_post_lse_enquiries_export', function () {
 			}
 		}
 	}
+	// Built-in keys (name, email, phone…) used by other forms with their own labels, e.g. a theme form that
+	// stores name as "Parent 1 full name": when every exported entry agrees on the label, use it as the header.
+	$stored = [];
+	foreach ( $posts as $p ) {
+		foreach ( (array) get_post_meta( $p->ID, '_lse_fields', true ) as $k => $row ) {
+			$stored[ $k ][ (string) ( $row['label'] ?? '' ) ] = true;
+		}
+	}
+	foreach ( $cols as $k => $label ) {
+		if ( 'consent' !== $k && isset( $stored[ $k ] ) && 1 === count( $stored[ $k ] ) ) {
+			$only = (string) key( $stored[ $k ] );
+			if ( '' !== $only ) {
+				$cols[ $k ] = $only;
+			}
+		}
+	}
 	$multi = '' === $form && lse_enquiry_forms();
 
 	$head = array_merge( [ 'Received' ], $multi ? [ 'Form' ] : [], array_values( $cols ), [ 'Message', 'Email delivery', 'Page' ] );

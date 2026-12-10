@@ -236,6 +236,45 @@ function lse_cf_count( $what ) {
 	update_option( 'lse_contact_stats', $s, false );
 }
 
+/**
+ * Remember the last Turnstile failure (Cloudflare's error code + time) for the Spam protection tab.
+ * A success is written only when it follows a failure, so normal submissions add no writes.
+ *
+ * @param true|string $verdict lse_cf_turnstile_verify() result.
+ */
+function lse_cf_turnstile_log( $verdict ) {
+	$s = (array) get_option( 'lse_contact_stats', [] );
+	if ( true === $verdict ) {
+		if ( empty( $s['ts_error'] ) || ( (int) ( $s['ts_ok'] ?? 0 ) ) >= (int) ( $s['ts_error']['time'] ?? 0 ) ) {
+			return;
+		}
+		$s['ts_ok'] = time();
+	} else {
+		$s['ts_error'] = [ 'code' => substr( sanitize_text_field( (string) $verdict ), 0, 200 ), 'time' => time() ];
+	}
+	update_option( 'lse_contact_stats', $s, false );
+}
+
+/** Plain-English meaning of a Turnstile error code (siteverify error-codes, plus this plugin's own). */
+function lse_cf_turnstile_explain( $codes ) {
+	$map = [
+		'missing-input-response' => 'No Turnstile token was sent with the form. Usually a bot posting directly; if real visitors see it, the widget did not load (blocked script, or the page was cached before Turnstile was turned on).',
+		'invalid-input-response' => 'Cloudflare rejected the token. If this happens to real visitors, the site key and secret key almost certainly belong to different Turnstile widgets: copy the secret key of the same widget as the site key.',
+		'invalid-input-secret'   => 'Cloudflare does not recognise the secret key. Re-enter it on the Contact Form tab (it must be re-entered if the site’s WordPress salts changed).',
+		'missing-input-secret'   => 'No secret key was sent. The saved key could not be decrypted (e.g. the WordPress salts changed): re-enter it on the Contact Form tab.',
+		'timeout-or-duplicate'   => 'The token expired (older than 5 minutes) or was already used, e.g. the form was submitted twice or left open too long. Occasional cases are normal.',
+		'bad-request'            => 'Cloudflare could not read the verification request.',
+		'internal-error'         => 'Temporary error at Cloudflare. Occasional cases are normal.',
+		'network-error'          => 'This server could not reach challenges.cloudflare.com (firewall, DNS or outbound connections blocked).',
+		'unknown'                => 'Cloudflare answered without an error code.',
+	];
+	$out = [];
+	foreach ( array_filter( array_map( 'trim', explode( ',', (string) $codes ) ) ) as $code ) {
+		$out[] = $map[ $code ] ?? 'See Cloudflare’s Turnstile docs for this code.';
+	}
+	return implode( ' ', array_unique( $out ) );
+}
+
 /* ---------- Design CSS (printed once, only on pages with the form) ---------- */
 function lse_cf_css( $design ) {
 	$base = '.lse-cf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem 1.2rem;margin:0;scroll-margin-top:var(--lse-cf-scroll-offset,7.5rem)}'
@@ -393,7 +432,9 @@ function lse_contact_handle() {
 	// Layer 5 (optional): Turnstile.
 	if ( lse_cf_turnstile_active( $s ) ) {
 		$token = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
-		if ( true !== lse_cf_turnstile_verify( $token, $ip ) ) {
+		$verdict = lse_cf_turnstile_verify( $token, $ip );
+		lse_cf_turnstile_log( $verdict );
+		if ( true !== $verdict ) {
 			lse_cf_count( 'captcha' );
 			$go( 'captcha' );
 		}
@@ -446,7 +487,7 @@ function lse_contact_handle() {
 		}
 	}
 	$body   .= "\n" . $val( 'message' ) . "\n\n--\nSent from " . $back;
-	$headers = lse_cf_headers( $s, '"' . str_replace( [ '"', "\r", "\n" ], '', $name ) . '" <' . $val( 'email' ) . '>' );
+	$headers = lse_cf_headers( $s, lse_reply_to_address( 'lse_contact', $f ) );
 	foreach ( lse_cf_email_list( $s['bcc'] ) as $b ) {
 		$headers[] = 'Bcc: ' . $b;
 	}
@@ -577,7 +618,7 @@ function lse_render_contact_tab() {
 	}
 	$types = lse_cf_field_types();
 	?>
-	<p style="max-width:900px">Add the form to any page with the shortcode <code>[lse_contact_form]</code> (in a Shortcode block). To use a specific design on one page, add it to the shortcode, e.g. <code>[lse_contact_form design="xllentech-corporate"]</code> (Design 2) or <code>design="rounded"</code> (Design 1); otherwise the design chosen below is used. Links can pre-select the Topic with <code>?topic=</code>. Every message is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a> and emailed to the addresses below; replies go straight to the visitor (<em>Reply-To</em>). Delivery (SMTP) is set on the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email' ) ); ?>">Email / SMTP</a> tab.</p>
+	<p style="max-width:900px">Add the form to any page with the shortcode <code>[lse_contact_form]</code> (in a Shortcode block). To use a specific design on one page, add it to the shortcode, e.g. <code>[lse_contact_form design="xllentech-corporate"]</code> (Design 2) or <code>design="rounded"</code> (Design 1); otherwise the design chosen below is used. Links can pre-select the Topic with <code>?topic=</code>. Every message is saved under <a href="<?php echo esc_url( admin_url( 'edit.php?post_type=lse_enquiry' ) ); ?>">Enquiries</a> and emailed to the addresses below; replies go straight to the visitor (<em>Reply-To</em>, see <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email#lse-reply-to' ) ); ?>">Form replies</a>). Delivery (SMTP) is set on the <a href="<?php echo esc_url( admin_url( 'admin.php?page=lse&tab=email' ) ); ?>">Email / SMTP</a> tab.</p>
 	<form method="post" action="<?php echo esc_url( admin_url( 'options.php' ) ); ?>">
 		<?php settings_fields( 'lse_contact_group' ); ?>
 		<h2 class="title">Design</h2>
@@ -708,7 +749,14 @@ function lse_render_spam_tab() {
 			<div class="lse-layer"><h3><span>3</span>Rate limiting</h3><p>Each visitor IP address can send <?php echo (int) $s['rate']; ?> messages per 10 minutes. Further attempts are refused with an error message.</p>
 				<p>Behind Cloudflare, the visitor&rsquo;s real IP address is used &mdash; not Cloudflare&rsquo;s (only when the request truly comes from Cloudflare, so it can&rsquo;t be faked). <?php echo $behindcf ? '<span class="lse-ok">Cloudflare detected &#10003;</span>' : '<span class="lse-off">Not behind Cloudflare &mdash; the connecting IP is used.</span>'; ?></p></div>
 			<div class="lse-layer"><h3><span>4</span>Input checks</h3><ul><li>Required fields and a valid email address are enforced.</li><li>Every field is cleaned (sanitized) before it is saved or emailed, with length limits (e.g. name 100, subject 200, message 5,000 characters).</li><li>Dropdown answers must be one of your options. Email headers are built only from cleaned values, so the form can&rsquo;t be abused to add extra recipients.</li></ul></div>
-			<div class="lse-layer"><h3><span>5</span>Cloudflare Turnstile <span style="background:none;color:#646970;width:auto;font-size:12px;font-weight:400">(optional)</span></h3><p>A privacy-friendly check from Cloudflare, usually invisible. Verified on the server; if it fails, nothing is sent. <?php echo lse_cf_turnstile_active( $s ) ? '<span class="lse-ok">Active &#10003;</span>' : '<span class="lse-off">Off</span> &mdash; turn on in the <a href="' . esc_url( admin_url( 'admin.php?page=lse&tab=contact' ) ) . '">Contact Form tab</a>.'; ?></p></div>
+			<div class="lse-layer"><h3><span>5</span>Cloudflare Turnstile <span style="background:none;color:#646970;width:auto;font-size:12px;font-weight:400">(optional)</span></h3><p>A privacy-friendly check from Cloudflare, usually invisible. Verified on the server; if it fails, nothing is sent. <?php echo lse_cf_turnstile_active( $s ) ? '<span class="lse-ok">Active &#10003;</span>' : '<span class="lse-off">Off</span> &mdash; turn on in the <a href="' . esc_url( admin_url( 'admin.php?page=lse&tab=contact' ) ) . '">Contact Form tab</a>.'; ?></p>
+				<?php if ( ! empty( $st['ts_error']['code'] ) ) : ?>
+					<?php $ts_fixed = (int) ( $st['ts_ok'] ?? 0 ) >= (int) ( $st['ts_error']['time'] ?? 0 ); ?>
+					<p><strong>Last failed check:</strong> <code><?php echo esc_html( $st['ts_error']['code'] ); ?></code> &mdash; <?php echo esc_html( sprintf( '%s ago', human_time_diff( (int) $st['ts_error']['time'] ) ) ); ?>.
+						<?php echo $ts_fixed ? '<span class="lse-ok">Passed again ' . esc_html( sprintf( '%s ago', human_time_diff( (int) $st['ts_ok'] ) ) ) . ' &#10003;</span>' : ''; ?></p>
+					<p class="description"><?php echo esc_html( lse_cf_turnstile_explain( $st['ts_error']['code'] ) ); ?></p>
+				<?php endif; ?>
+			</div>
 		</div>
 		<p style="margin-top:1rem"><strong>Bots are not told they were caught.</strong> When layer 1 or 2 catches a bot, it is shown the normal &ldquo;Thank you&rdquo; confirmation, so it has no reason to adapt. Nothing is saved or emailed.</p>
 	</div>
