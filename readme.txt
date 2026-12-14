@@ -61,6 +61,9 @@ Contact form with enquiries inbox, SMTP, cookie consent for Google Analytics, hi
 * Keep the latest N revisions per page or post and delete the rest, now or automatically every week.
 * Optionally limit new revisions to the same number. Unsaved autosaves are never deleted.
 
+= Credits =
+Made by [XllenTech Solutions](https://xllentech.com). Free for life: every feature is included, with no paid version, no ads and no upsells.
+
 == Installation ==
 
 1. Upload the plugin folder to `/wp-content/plugins/` and activate it.
