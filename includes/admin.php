@@ -112,26 +112,57 @@ add_action( 'admin_init', function () {
 	}
 }, 1 );
 
+/** Dashicon per section tab. */
+function xlse_admin_tab_icons() {
+	return [
+		'enquiries' => 'email-alt',
+		'contact'   => 'feedback',
+		'spam'      => 'shield',
+		'email'     => 'email',
+		'cookies'   => 'privacy',
+		'login'     => 'lock',
+		'redirects' => 'randomize',
+		'notfound'  => 'warning',
+		'revisions' => 'backup',
+		'uninstall' => 'trash',
+	];
+}
+
 /**
- * Shared page header: title on the left, "XllenTech Lightweight Site Essentials v{version} · by XllenTech Solutions" on the right,
- * then the section tabs. $active is a tab key, or 'enquiries'.
+ * Shared page header: a branded banner (plugin name, page title, version, credit) and the section tabs.
+ * $active is a tab key, or 'enquiries'. The hr.wp-header-end tells WordPress to place admin notices below the tabs.
  */
 function xlse_admin_header( $title, $active ) {
+	$icons  = xlse_admin_tab_icons();
+	$unread = function_exists( 'xlse_enquiry_unread_count' ) ? (int) xlse_enquiry_unread_count() : 0;
+	$links  = [ 'enquiries' => [ __( 'Enquiries', 'xllentech-lightweight-site-essentials' ), admin_url( 'edit.php?post_type=xlse_enquiry' ) ] ];
+	foreach ( xlse_admin_tabs() as $key => $t ) {
+		$links[ $key ] = [ $t[0], xlse_admin_url( $key ) ];
+	}
 	?>
-	<div class="xlse-head" style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.25rem 1rem">
-		<h1 style="margin-right:auto"><?php echo esc_html( $title ); ?></h1>
-		<span class="xlse-byline" style="font-size:13px;color:#646970">
-			<?php esc_html_e( 'XllenTech Lightweight Site Essentials', 'xllentech-lightweight-site-essentials' ); ?> v<?php echo esc_html( XLSE_VERSION ); ?>
-			&middot; <?php esc_html_e( 'by', 'xllentech-lightweight-site-essentials' ); ?>
-			<a href="https://xllentech.com" target="_blank" rel="noopener" style="color:inherit">XllenTech Solutions</a>
-		</span>
+	<div class="xlse-hero">
+		<div class="xlse-brand">
+			<span class="xlse-logo" aria-hidden="true"><span class="dashicons dashicons-shield-alt"></span></span>
+			<div>
+				<p class="xlse-eyebrow"><?php esc_html_e( 'XllenTech Lightweight Site Essentials', 'xllentech-lightweight-site-essentials' ); ?></p>
+				<h1><?php echo esc_html( $title ); ?></h1>
+			</div>
+		</div>
+		<div class="xlse-meta">
+			<span class="xlse-pill">v<?php echo esc_html( XLSE_VERSION ); ?></span>
+			<span class="xlse-pill is-lime"><span class="dashicons dashicons-heart" aria-hidden="true"></span><?php esc_html_e( 'Free for life', 'xllentech-lightweight-site-essentials' ); ?></span>
+			<a class="xlse-meta-link" href="https://xllentech.com" target="_blank" rel="noopener"><?php esc_html_e( 'by XllenTech Solutions', 'xllentech-lightweight-site-essentials' ); ?></a>
+		</div>
 	</div>
-	<nav class="nav-tab-wrapper" style="margin-bottom:1rem">
-		<a href="<?php echo esc_url( admin_url( 'edit.php?post_type=xlse_enquiry' ) ); ?>" class="nav-tab<?php echo 'enquiries' === $active ? ' nav-tab-active' : ''; ?>"><?php esc_html_e( 'Enquiries', 'xllentech-lightweight-site-essentials' ); ?></a>
-		<?php foreach ( xlse_admin_tabs() as $key => $t ) : ?>
-			<a href="<?php echo esc_url( xlse_admin_url( $key ) ); ?>" class="nav-tab<?php echo $active === $key ? ' nav-tab-active' : ''; ?>"><?php echo esc_html( $t[0] ); ?></a>
+	<nav class="xlse-nav" aria-label="<?php esc_attr_e( 'Site Essentials sections', 'xllentech-lightweight-site-essentials' ); ?>">
+		<?php foreach ( $links as $key => $l ) : ?>
+			<a class="xlse-nav-link<?php echo $active === $key ? ' is-active' : ''; ?>" href="<?php echo esc_url( $l[1] ); ?>"<?php echo $active === $key ? ' aria-current="page"' : ''; ?>>
+				<span class="dashicons dashicons-<?php echo esc_attr( $icons[ $key ] ?? 'admin-generic' ); ?>" aria-hidden="true"></span><?php echo esc_html( $l[0] ); ?>
+				<?php if ( 'enquiries' === $key && $unread ) : ?><span class="xlse-count" title="<?php esc_attr_e( 'Unread', 'xllentech-lightweight-site-essentials' ); ?>"><?php echo (int) $unread; ?></span><?php endif; ?>
+			</a>
 		<?php endforeach; ?>
 	</nav>
+	<hr class="wp-header-end">
 	<?php
 }
 

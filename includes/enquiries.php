@@ -250,13 +250,13 @@ add_action( 'all_admin_notices', function () {
 	}
 	$failed = (int) ( new WP_Query( [ 'post_type' => XLSE_ENQ, 'post_status' => 'private', 'meta_key' => '_xlse_mail', 'meta_value' => 'failed', 'fields' => 'ids', 'posts_per_page' => 1 ] ) )->found_posts;
 	?>
-	<div class="wrap" style="margin-bottom:0"><?php xlse_admin_header( __( 'Enquiries', 'xllentech-lightweight-site-essentials' ), 'enquiries' ); ?></div>
-	<div class="notice notice-info" style="padding:.75rem 1rem">
-		<p style="margin:0 0 .5rem">Every message sent through the website's forms is saved here first, then emailed — so nothing is lost if email delivery fails.<?php echo $failed ? ' <strong style="color:#d63638">' . (int) $failed . ' enquir' . ( 1 === $failed ? 'y' : 'ies' ) . ' could not be emailed</strong> — check them below and your email settings.' : ''; ?></p>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
+	<div class="wrap" style="margin-bottom:0"><?php xlse_admin_header( __( 'Enquiries', 'xllentech-lightweight-site-essentials' ), 'enquiries' ); ?>
+	<div class="xlse-panel">
+		<p>Every message sent through the website's forms is saved here first, then emailed — so nothing is lost if email delivery fails.<?php echo $failed ? ' <strong style="color:#d63638">' . (int) $failed . ' enquir' . ( 1 === $failed ? 'y' : 'ies' ) . ' could not be emailed</strong> — check them below and your email settings.' : ''; ?></p>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="xlse_enquiries_export">
 			<?php wp_nonce_field( 'xlse_enquiries_export' ); ?>
-			<strong>Export:</strong>
+			<span class="xlse-panel-label"><span class="dashicons dashicons-download" aria-hidden="true"></span> Export</span>
 			<label>From <input type="date" name="from"></label>
 			<label>To <input type="date" name="to"></label>
 			<?php $forms = xlse_enquiry_forms(); if ( $forms ) : ?>
@@ -269,10 +269,19 @@ add_action( 'all_admin_notices', function () {
 			<span class="description">Leave the dates empty to export everything.</span>
 		</form>
 	</div>
+	</div>
 	<?php
 } );
 
 /* ---------- Detail (read-only) screen ---------- */
+add_action( 'all_admin_notices', function () {
+	$screen = get_current_screen();
+	if ( $screen && XLSE_ENQ === $screen->id && 'post' === $screen->base ) {
+		echo '<div class="wrap" style="margin-bottom:0">';
+		xlse_admin_header( __( 'Enquiry', 'xllentech-lightweight-site-essentials' ), 'enquiries' );
+		echo '</div>';
+	}
+} );
 add_action( 'add_meta_boxes_' . XLSE_ENQ, function ( $post ) {
 	remove_meta_box( 'submitdiv', XLSE_ENQ, 'side' );
 	remove_meta_box( 'slugdiv', XLSE_ENQ, 'normal' );

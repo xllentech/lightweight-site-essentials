@@ -4,7 +4,7 @@ Tags: contact form, smtp, cookie consent, hide login, redirect
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.4
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,9 +84,19 @@ No. Check the privacy requirements that apply to your business with a qualified 
 
 == Screenshots ==
 
-1. The contact form on the front end (Design 1).
-2. Contact form settings: design, and which fields to show, require and order.
-3. Spam protection: counters and how each layer works.
+1. Enquiries inbox: every form message saved before it is emailed, with delivery status and Excel/CSV export.
+2. A single enquiry with all fields, the page it was sent from and a one-click email reply.
+3. Contact form settings: design, and which fields to show, require and order.
+4. Spam protection: counters and how each layer works, with optional Cloudflare Turnstile.
+5. Email / SMTP: sender address and SMTP server settings, with a test email.
+6. Cookies & Analytics: opt-in consent banner for Google Analytics, with optional advertising tags.
+7. Login page: a custom login address and your own logo on the login screen.
+8. Redirects: add 301, 302 and 410 redirects one by one or in bulk, with hit counts.
+9. 404 log: missing URLs with hits, last seen and referrer, and one click to redirect them.
+10. Revisions: see how many revisions each content type has and clean up old ones.
+11. Uninstall: choose whether deleting the plugin also removes its tables and settings.
+12. The contact form on the front end (Design 1).
+13. The cookie consent banner on the front end.
 
 == External services ==
 
@@ -114,6 +124,11 @@ LinkedIn [User agreement](https://www.linkedin.com/legal/user-agreement), [Priva
 When you set up SMTP, WordPress email (including contact form messages) is sent through the mail server you enter, under that provider's terms and privacy policy.
 
 == Changelog ==
+
+= 1.7.0 =
+* New admin design for every Site Essentials screen: a branded header with the page title, version and credit, icon tabs for each section (with the unread count on Enquiries), settings grouped in cards, cleaner tables, fields and buttons. The enquiry detail screen gets the same header.
+* The admin styles load only on the plugin's own screens and are scoped to them, so the rest of the dashboard is unchanged.
+* The Enquiries export box is now a card instead of a notice.
 
 = 1.6.4 =
 * Renamed to XllenTech Lightweight Site Essentials (slug and text domain: xllentech-lightweight-site-essentials).

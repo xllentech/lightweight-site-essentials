@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       XllenTech Lightweight Site Essentials
  * Description:       Contact form with spam protection and an enquiries inbox, SMTP email, opt-in cookie consent for Google Analytics, a custom (hidden) login URL with your logo on the login page, redirects, a 404 error log and post revision cleanup — in one small, fast plugin.
- * Version:           1.6.4
+ * Version:           1.7.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            XllenTech
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'XLSE_VERSION', '1.6.4' );
+define( 'XLSE_VERSION', '1.7.0' );
 define( 'XLSE_DB_VERSION', '3' );
 define( 'XLSE_FILE', __FILE__ );
 define( 'XLSE_DIR', plugin_dir_path( __FILE__ ) );
@@ -35,6 +35,7 @@ require_once XLSE_DIR . 'includes/log404.php';
 require_once XLSE_DIR . 'includes/revisions.php';
 require_once XLSE_DIR . 'includes/uninstall-settings.php';
 require_once XLSE_DIR . 'includes/admin.php';
+require_once XLSE_DIR . 'includes/admin-style.php';
 
 /** Create/upgrade the 404 log table and make sure the scheduled jobs exist. */
 function xlse_install() {
